@@ -355,6 +355,7 @@ foreach (Side send in Ports.Sides)
     }
 }
 Check("hover marks and 180 directed pulse positions", true);
+SharedChecks.Run(Check);
 ReviewChecks.Run(Check);
 DestinationReview.Run(Check);
 RoutingReview.Run(Check);

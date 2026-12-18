@@ -11,14 +11,18 @@ internal static class Production
     private static bool Storage(Placed obj) => obj is Chest &&
         obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
 
-    private static bool Machine(Placed obj) => obj.QualifiedItemId is
+    internal static bool Machine(Placed obj) => obj.QualifiedItemId is
         "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13"
         or "(BC)211" or "(BC)114" or "(BC)20" or "(BC)163";
 
     public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Machine(obj));
 
+    // The game's mutex covers both local and remote chest menus.
+    internal static bool Busy(Placed obj) => obj is Chest chest && chest.GetMutex().IsLocked();
+
     public static bool CanSupply(Placed source)
     {
+        if (Busy(source)) return false;
         if (source is not Chest chest)
             return source.readyForHarvest.Value && source.heldObject.Value != null;
         for (int i = 0; i < chest.Items.Count; i++)
@@ -34,7 +38,7 @@ internal static class Production
 
     public static bool TryMove(Placed source, Placed target, Rule pull = default, Rule send = default)
     {
-        if (ReferenceEquals(source, target)) return false;
+        if (ReferenceEquals(source, target) || Busy(source) || Busy(target)) return false;
         if (source is Chest input && Storage(input))
         {
             if (target is Chest output && Storage(output))
@@ -65,7 +69,16 @@ internal static class Production
         int before = product.Stack;
         Placed? remainder;
         if (target is Chest destination && Storage(destination))
-            remainder = (Placed?)destination.addItem(product);
+        {
+            // A NetRef cannot have two parents. Stage the harvest and keep
+            // the original attached to the machine until the chest accepts it.
+            var copy = product.getOne();
+            copy.Stack = before;
+            int left = destination.addItem(copy)?.Stack ?? 0;
+            if (left >= before) return false;
+            if (left > 0) product.Stack = left;
+            remainder = left > 0 ? product : null;
+        }
         else if (Idle(target))
         {
             // Stage a copy so a failed recipe leaves the finished stack intact.
@@ -134,17 +147,31 @@ internal static class Production
 
     internal static bool MoveSlot(Chest source, Chest destination, int i)
     {
+        if (Busy(source) || Busy(destination)) return false;
         var item = source.Items[i];
-        // Preserve the actual item for singletons with unique state.
-        var transfer = item.Stack == 1 ? item : item.getOne();
-        if (destination.addItem(transfer) is null)
+        if (item.Stack > 1)
         {
-            if (ReferenceEquals(item, transfer))
-                source.Items.RemoveAt(i);
-            else
-                item.Stack--;
+            if (destination.addItem(item.getOne()) != null) return false;
+            item.Stack--;
             return true;
         }
-        return false;
+
+        // Preserve unique singletons. A full chest can only merge the item
+        // into a stack, so failed probes needn't dirty the source inventory.
+        // Chest.addItem compacts empty slots first. Inventory.Contains(null)
+        // always returns false, even when a slot is vacant.
+        bool detach = destination.Items.CountItemStacks() < destination.GetActualCapacity();
+        if (detach) source.Items[i] = null!;
+        try
+        {
+            if (destination.addItem(item) != null) return false;
+            source.Items.RemoveAt(i);
+            detach = false;
+            return true;
+        }
+        finally
+        {
+            if (detach && !destination.Items.Contains(item)) source.Items[i] = item;
+        }
     }
 }

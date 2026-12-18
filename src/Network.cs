@@ -77,6 +77,12 @@ internal sealed class Network
     private readonly Dictionary<Lane, Node> nodes = new();
     internal readonly Dictionary<Vector2, int> MissingPulls = new();
     internal readonly Dictionary<Vector2, Ports> Visible = new();
+    private readonly HashSet<Vector2> loading = new(), collecting = new();
+
+    internal Func<Vector2, bool>? PendingMachine { get; set; }
+
+    internal bool Automates(Vector2 tile, bool harvest) =>
+        (harvest ? collecting : loading).Contains(tile);
 
     public static Vector2 Next(Vector2 tile, Side side)
     {
@@ -183,6 +189,15 @@ internal sealed class Network
             if (targets.Length == 0) continue;
             var group = new Group(Tiers(sources), Tiers(targets), sources[0].Lane);
             groups.Add(group);
+            // Only guard the direction handled by a complete route. A lone
+            // pipe or a path back into the very same machine cannot move items.
+            var distinctTargets = targets.Select(t => t.Tile).ToHashSet();
+            foreach (var source in sources)
+                if (source.Item is not Chest && (distinctTargets.Count > 1 || !distinctTargets.Contains(source.Tile)))
+                    collecting.Add(source.Tile);
+            foreach (var target in targets)
+                if (target.Item is not Chest && (pulling.Count > 1 || !pulling.Contains(target.Tile)))
+                    loading.Add(target.Tile);
             foreach (var endpoint in sources.Concat(targets).DistinctBy(e => e.Tile))
             {
                 if (!watchers.TryGetValue(endpoint.Tile, out var list))
@@ -228,6 +243,7 @@ internal sealed class Network
                     try
                     {
                         moved = !group.Served.Contains(source.Tile) && !group.Faulted.Contains(source.Tile)
+                            && PendingMachine?.Invoke(source.Tile) != true
                             && ReferenceEquals(lookup(source.Tile), source.Item) && Production.CanSupply(source.Item)
                             && Dispatch(group, routes, rotation, pulse);
                     }
@@ -279,7 +295,8 @@ internal sealed class Network
                 bool retry = group.Unreliable.Contains(target.Tile);
                 if (retry && group.Probe != target.Tile) continue;
                 if ((retry && group.HealthyFirst) != (pass == 1)) continue;
-                if (!ReferenceEquals(lookup(target.Tile), target.Item)) continue;
+                if (PendingMachine?.Invoke(target.Tile) == true) continue;
+                if (!ReferenceEquals(lookup(target.Tile), target.Item) || Production.Busy(target.Item)) continue;
                 try
                 {
                     if (!TryPair(routes, exits, pulse)) continue;

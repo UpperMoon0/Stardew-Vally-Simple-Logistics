@@ -95,8 +95,10 @@ public sealed class Checks : Mod
         box.Items.Add(ItemRegistry.Create("(O)378",6));
         box.Items.Add(ItemRegistry.Create("(O)382",1));
         var copper = Activator.CreateInstance(rule,1,false,new[] { "(O)378" });
+        // Vanilla consumes fuel by setting its slot to null until compaction.
         Require(Move(box,furnace,copper) && furnace.heldObject.Value?.QualifiedItemId == "(O)334"
-            && box.Items.Count == 2 && box.Items[0].Stack == 5 && box.Items[1].Stack == 1, "Furnace fuel and ore");
+            && box.Items.CountItemStacks() == 2 && box.Items[0]?.QualifiedItemId == "(O)380"
+            && box.Items[0].Stack == 5 && box.Items[1]?.QualifiedItemId == "(O)378" && box.Items[1].Stack == 1, "Furnace fuel and ore");
 
         var chipper = new WoodChipper(new Vector2(4,1));
         room.Objects.Add(new(4,1), chipper);

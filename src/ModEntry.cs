@@ -4,7 +4,9 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
+using StardewValley.Objects;
 using Placed = StardewValley.Object;
 
 namespace NsTut.Automation;
@@ -16,9 +18,13 @@ public sealed class ModEntry : Mod
 
     private const string RulesKey = "NsTut.Automation/Rules";
     private const string PortsKey = "NsTut.Automation/Ports";
-    private static readonly ConditionalWeakTable<GameLocation, Layout> Layouts = new();
+    private const string RevisionKey = "NsTut.Automation/Revision";
+    private const string Guard = "Guard/1", Ready = "Ready/1";
+    private const string Edit = "Edit/1", Conflict = "Conflict/1", Flow = "Flow/1";
+    private static readonly PerScreen<ConditionalWeakTable<GameLocation, Layout>> Views = new(() => new());
+    private static ConditionalWeakTable<GameLocation, Layout> Layouts => Views.Value;
 
-    private static readonly HashSet<GameLocation> Active = new();
+    private readonly HashSet<GameLocation> Active = new();
     private TransferClock clock = null!;
     private bool reindex;
 
@@ -50,20 +56,45 @@ public sealed class ModEntry : Mod
         };
         helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
-            Active.Clear();
             Layouts.Clear();
+            if (!Context.IsMainPlayer) return;
+            Active.Clear();
             clock.Due(0, false);
         };
-        helper.Events.GameLoop.DayStarted += (_, _) => reindex = true;
-        helper.Events.World.LocationListChanged += (_, _) => reindex = true;
-        helper.Events.World.BuildingListChanged += (_, _) => reindex = true;
+        helper.Events.GameLoop.DayStarted += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.World.LocationListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.World.BuildingListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.Multiplayer.ModMessageReceived += Receive;
+        helper.Events.Multiplayer.PeerDisconnected += (_, e) =>
+        {
+            if (!Context.IsMainPlayer) return;
+            foreach (var room in Active)
+                if (Layouts.TryGetValue(room, out var layout)) layout.Machines.Leave(e.Peer.PlayerID);
+        };
+        helper.Events.Player.Warped += (_, e) =>
+        {
+            if (e.IsLocalPlayer && !Context.IsMainPlayer) Layouts.Clear();
+        };
         helper.Events.World.ChestInventoryChanged += (_, e) =>
         {
             if (Layouts.TryGetValue(e.Location, out var layout)) layout.Map?.Wake(e.Chest.TileLocation);
         };
         helper.Events.World.ObjectListChanged += (_, e) =>
         {
-            if (!Context.IsWorldReady || Context.IsMultiplayer) return;
+            if (!Context.IsWorldReady) return;
+            if (!Context.IsMainPlayer)
+            {
+                if (Layouts.TryGetValue(e.Location, out var view)
+                    && e.Added.Concat(e.Removed).Any(p => IsPipe(p.Value) || Production.Endpoint(p.Value)))
+                    view.Reset();
+                return;
+            }
+            foreach (var pair in e.Added)
+            {
+                if (IsPipe(pair.Value)) Stamp(pair.Value);
+                // A moved machine must not inherit its old location's guard.
+                else if (Production.Machine(pair.Value)) pair.Value.modData.Remove(MachineSync.Key);
+            }
             bool relevant = false;
             foreach (var pair in e.Added.Concat(e.Removed))
             {
@@ -82,6 +113,18 @@ public sealed class ModEntry : Mod
         var harmony = new Harmony(ModManifest.UniqueID);
         harmony.Patch(AccessTools.Method(typeof(Placed), nameof(Placed.isPassable)),
             postfix: new HarmonyMethod(typeof(ModEntry), nameof(WalkOverPipe)));
+        // Vanilla harvest and insertion mutate the local farmer immediately.
+        // A farmhand can still see a previous machine state after a host tick.
+        foreach (var type in new[] { typeof(Placed), typeof(WoodChipper) })
+        {
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.checkForAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowHarvest)));
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performObjectDropInAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowInsertion)));
+        }
+        foreach (var type in new[] { typeof(Placed), typeof(Cask) })
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performToolAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowTool)));
         harmony.Patch(draw,
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawPipe)));
         var menuDraw = AccessTools.Method(typeof(Placed), nameof(Placed.drawInMenu),
@@ -90,12 +133,43 @@ public sealed class ModEntry : Mod
         harmony.Patch(menuDraw, prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawIcon)));
         helper.Events.GameLoop.SaveLoaded += (_, _) =>
         {
-            reindex = true;
-            if (!Context.IsMultiplayer && !Game1.player.craftingRecipes.ContainsKey(PipeAssets.Id))
+            Layouts.Clear();
+            if (Context.IsMainPlayer) reindex = true;
+            if (!Game1.player.craftingRecipes.ContainsKey(PipeAssets.Id))
                 Game1.player.craftingRecipes.Add(PipeAssets.Id, 0);
         };
         helper.Events.Input.ButtonPressed += Configure;
         helper.Events.GameLoop.UpdateTicked += Tick;
+    }
+
+    private static bool AllowHarvest(Placed __instance, Farmer __0, bool __1) =>
+        __1 || Context.IsMainPlayer || !__instance.readyForHarvest.Value || __0 != Game1.player
+        || AllowManual(__instance, true);
+
+    private static bool AllowInsertion(Placed __instance, bool __1, Farmer __2) =>
+        __1 || Context.IsMainPlayer || __2 != Game1.player || AllowManual(__instance, false);
+
+    private static bool AllowTool(Placed __instance, Tool __0) =>
+        Context.IsMainPlayer || __0 == null || !__0.isHeavyHitter() || __0 is StardewValley.Tools.MeleeWeapon
+        || __0.getLastFarmerToUse() != Game1.player
+        || (AllowManual(__instance, true) && AllowManual(__instance, false));
+
+    private static bool AllowManual(Placed machine, bool harvest)
+    {
+        if (!Context.IsWorldReady || !Production.Machine(machine) || machine.Location is not { } location)
+            return true;
+        var view = Layouts.GetOrCreateValue(location);
+        RefreshView(view);
+        var map = view.Map ??= ScanView(location, view);
+        machine.modData.TryGetValue(MachineSync.Key, out var stamp);
+        if (!MachineSync.Blocks(stamp, harvest) && !map.Automates(machine.TileLocation, harvest)) return true;
+        long now = Environment.TickCount64;
+        if (now >= view.NextNotice)
+        {
+            Game1.showRedMessage("Pipes are handling this machine. Close the pipe connection to use it by hand.");
+            view.NextNotice = now + 2000;
+        }
+        return false;
     }
 
     // Preserve the object's tile, interaction bounds and tool handling.
@@ -132,15 +206,41 @@ public sealed class ModEntry : Mod
         return false;
     }
 
+    // A pipe outside the viewport can change an on-screen junction. Read
+    // actual replicated data, since object list events don't cover modData.
+    private static Network ScanView(GameLocation location, Layout layout)
+    {
+        layout.RemoteModes = new();
+        foreach (var pair in location.Objects.Pairs)
+        {
+            if (!IsPipe(pair.Value)) continue;
+            pair.Value.modData.TryGetValue(PortsKey, out var modes);
+            layout.RemoteModes.Add((pair.Value, modes));
+        }
+        return Scan(location);
+    }
+
+    private static void RefreshView(Layout layout)
+    {
+        if (layout.RemoteModes == null) return;
+        foreach (var (pipe, cached) in layout.RemoteModes)
+        {
+            pipe.modData.TryGetValue(PortsKey, out var modes);
+            if (cached == modes) continue;
+            layout.Reset();
+            return;
+        }
+    }
+
     // Only replace placed pipes. Vanilla still handles placement previews.
     private static bool DrawPipe(Placed __instance, SpriteBatch __0, int __1, int __2, float __3)
     {
-        if (__instance.ItemId != PipeAssets.Id || Context.IsMultiplayer || __instance.Location is not { } location)
+        if (__instance.ItemId != PipeAssets.Id || __instance.Location is not { } location)
             return true;
 
         var tile = new Vector2(__1, __2);
         var layout = Layouts.GetOrCreateValue(location);
-        var map = layout.Map ??= Scan(location);
+        var map = layout.Map ??= Context.IsMainPlayer ? Scan(location) : ScanView(location, layout);
         if (!map.Visible.TryGetValue(tile, out var visible)) return true;
         sheet ??= Game1.content.Load<Texture2D>(PipeAssets.Texture);
         var position = Game1.GlobalToLocal(Game1.viewport, tile * 64);
@@ -181,33 +281,210 @@ public sealed class ModEntry : Mod
         return false;
     }
 
+    private static void Stamp(Placed obj) => obj.modData[RevisionKey] = Guid.NewGuid().ToString("N");
+
+    private bool Apply(GameLocation location, PipeEdit edit)
+    {
+        if (!location.Objects.TryGetValue(new Vector2(edit.X, edit.Y), out var obj) || !IsPipe(obj)
+            || !obj.modData.TryGetValue(RevisionKey, out var revision)
+            || !edit.TryApply(location.NameOrUniqueName, revision, out var ports)) return false;
+
+        obj.modData[RulesKey] = ports.Rules.Encode();
+        obj.modData[PortsKey] = ports.Encode();
+        Stamp(obj);
+        Layouts.GetOrCreateValue(location).Reset();
+        Active.Add(location);
+        return true;
+    }
+
+    private static void Changed() =>
+        Game1.showRedMessage("This pipe changed. Reopen it to edit the latest settings.");
+
+    private bool Compatible(long playerId) =>
+        Helper.Multiplayer.GetConnectedPlayer(playerId)?.GetMod(ModManifest.UniqueID)
+            ?.Version.ToString() == ModManifest.Version.ToString();
+
     private void Configure(object? sender, ButtonPressedEventArgs e)
     {
-        if (e.Button != SButton.MouseRight
-            || !Context.IsPlayerFree || Context.IsMultiplayer)
-            return;
-        if (!Game1.currentLocation.Objects.TryGetValue(e.Cursor.GrabTile, out var obj) || !IsPipe(obj))
-            return;
-
+        if (e.Button != SButton.MouseRight || !Context.IsPlayerFree) return;
+        var location = Game1.currentLocation;
+        var tile = e.Cursor.GrabTile;
+        if (!location.Objects.TryGetValue(tile, out var obj) || !IsPipe(obj)) return;
         Helper.Input.Suppress(e.Button);
-        Game1.activeClickableMenu = PipeEditor.Create(Game1.currentLocation, e.Cursor.GrabTile, Settings(obj), pipe =>
+        if (!Context.IsMainPlayer && !Compatible(Game1.MasterPlayer.UniqueMultiplayerID))
         {
-            obj.modData[RulesKey] = pipe.Rules.Encode();
-            obj.modData[PortsKey] = pipe.Encode();
-            Layouts.GetOrCreateValue(Game1.currentLocation).Reset();
+            Game1.showRedMessage("The host needs the same version of Simple Logistics.");
+            return;
+        }
+        if (!obj.modData.TryGetValue(RevisionKey, out var revision))
+        {
+            Game1.showRedMessage("Waiting for this pipe to sync. Try again shortly.");
+            return;
+        }
+        Game1.activeClickableMenu = PipeEditor.Create(location, tile, Settings(obj), pipe =>
+        {
+            var edit = new PipeEdit {
+                Location = location.NameOrUniqueName, X = (int)tile.X, Y = (int)tile.Y,
+                Revision = revision, Modes = pipe.Encode(), Rules = pipe.Rules.Encode()
+            };
+            if (Game1.currentLocation != location) Changed();
+            else if (!Context.IsMainPlayer)
+                Send(edit, Edit, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
+            else if (!Apply(location, edit)) Changed();
         });
+    }
+
+    private void Send<T>(T value, string type, long[] players) =>
+        Helper.Multiplayer.SendMessage(value, type, new[] { ModManifest.UniqueID }, players);
+
+    private void Receive(object? sender, ModMessageReceivedEventArgs e)
+    {
+        if (!Context.IsWorldReady || e.FromModID != ModManifest.UniqueID) return;
+        if (Context.IsMainPlayer)
+        {
+            if (e.Type != Edit && e.Type != Ready) return;
+            var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID);
+            if (farmer?.currentLocation is not { } location) return;
+            if (e.Type == Ready)
+            {
+                if (Layouts.TryGetValue(location, out var layout))
+                    layout.Machines.Confirm(e.FromPlayerID, e.ReadAs<string[]>());
+                return;
+            }
+            if (!Compatible(e.FromPlayerID)
+                || e.ReadAs<PipeEdit>() is not { } edit || !Apply(location, edit))
+                Send(true, Conflict, new[] { e.FromPlayerID });
+            return;
+        }
+        if (e.FromPlayerID != Game1.MasterPlayer.UniqueMultiplayerID) return;
+        if (e.Type == Guard)
+        {
+            var request = e.ReadAs<MachineSync.Request>();
+            var room = Game1.currentLocation;
+            if (request?.Location != room.NameOrUniqueName || request.Entries is not { Count: <= 128 }) return;
+            Layouts.GetOrCreateValue(room).Replies.Observe(request, Game1.ticks, MatchesGuard);
+            return;
+        }
+        if (e.Type == Conflict) Changed();
+        if (e.Type == Flow)
+        {
+            var location = Game1.currentLocation;
+            e.ReadAs<PulseBatch>()?.Play(location.NameOrUniqueName, Layouts.GetOrCreateValue(location).Animate);
+        }
+    }
+
+    private static bool MatchesGuard(MachineSync.Entry entry) =>
+        Game1.currentLocation.Objects.TryGetValue(new Vector2(entry.X, entry.Y), out var machine)
+        && machine.modData.TryGetValue(MachineSync.Key, out var stamp) && stamp == entry.Stamp;
+
+    private void ConfirmGuards(string[] stamps) => Send(stamps, Ready, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
+
+    private static void SyncMachines(GameLocation location, Layout layout, Network map)
+    {
+        var current = new HashSet<Vector2>();
+        foreach (var (tile, machine) in location.Objects.Pairs)
+        {
+            if (!Production.Machine(machine)) continue;
+            var load = map.Automates(tile, false);
+            var harvest = map.Automates(tile, true);
+            if (!load && !harvest)
+            {
+                machine.modData.Remove(MachineSync.Key);
+                continue;
+            }
+            current.Add(tile);
+            char role = load ? harvest ? 'B' : 'L' : 'H';
+            if (!machine.modData.TryGetValue(MachineSync.Key, out var stamp) || stamp.Length != 33 || stamp[0] != role)
+                machine.modData[MachineSync.Key] = stamp = role + Guid.NewGuid().ToString("N");
+            layout.Machines.Set(tile, stamp);
+        }
+        layout.Machines.Prune(current);
+        map.PendingMachine = current.Count == 0 ? null : layout.Machines.Pending;
+        layout.RefreshMachines = false;
+    }
+
+    private void RequestGuard(long player, MachineSync.Request request)
+    {
+        try { Send(request, Guard, new[] { player }); }
+        catch (Exception error) { Monitor.LogOnce($"Will retry machine sync: {error}", LogLevel.Warn); }
+    }
+
+    private void RunLocation(GameLocation location, Layout layout, Network map, long now)
+    {
+        bool local = location == Game1.currentLocation;
+        List<long>? viewers = null;
+        Farmer? incompatible = null;
+        if (Context.IsMultiplayer)
+        {
+            foreach (var farmer in location.farmers)
+            {
+                if (farmer == Game1.player) continue;
+                if (Compatible(farmer.UniqueMultiplayerID)) (viewers ??= new()).Add(farmer.UniqueMultiplayerID);
+                else incompatible = farmer;
+            }
+        }
+        bool warned = layout.Machines.Incompatible;
+        layout.Machines.Update(location.NameOrUniqueName, viewers, now, RequestGuard, incompatible != null);
+        if (layout.Machines.Incompatible && !warned)
+        {
+            string message = $"Machine pipes paused in {location.NameOrUniqueName}. {incompatible!.Name} needs Simple Logistics {ModManifest.Version}.";
+            Monitor.Log(message, LogLevel.Warn);
+            Game1.showRedMessage(message);
+        }
+        if (viewers == null)
+        {
+            map.Run(layout.Rotation, local ? layout.Animate : null, now, clock.Interval);
+            return;
+        }
+        PulseBatch? batch = null;
+        map.Run(layout.Rotation, path =>
+        {
+            if (local) layout.Animate(path);
+            (batch ??= new PulseBatch { Location = location.NameOrUniqueName }).Add(path);
+        }, now, clock.Interval);
+        if (batch?.Paths.Count > 0)
+        {
+            // A peer can leave after a transfer. Losing a cosmetic update
+            // must never interrupt automation in other locations.
+            try { Send(batch, Flow, viewers.ToArray()); }
+            catch (Exception error) { Monitor.LogOnce($"Could not send pipe animation: {error}", LogLevel.Warn); }
+        }
     }
 
     private void Tick(object? sender, UpdateTickedEventArgs e)
     {
-        if (!Context.IsWorldReady || Context.IsMultiplayer || !Context.IsMainPlayer) return;
+        if (!Context.IsWorldReady) return;
+        long now = Environment.TickCount64;
+        if (Layouts.TryGetValue(Game1.currentLocation, out var current))
+        {
+            if (!Context.IsMainPlayer)
+            {
+                if (e.IsMultipleOf(6)) RefreshView(current);
+                if (current.Replies.Any)
+                    current.Replies.Flush(Game1.currentLocation.NameOrUniqueName, Game1.ticks, MatchesGuard, ConfirmGuards);
+            }
+            current.Advance(now);
+        }
+        if (!Context.IsMainPlayer) return;
         if (reindex)
         {
             reindex = false;
             Active.Clear();
             Utility.ForEachLocation(location =>
             {
-                if (location.Objects.Pairs.Any(pair => IsPipe(pair.Value)))
+                bool found = false;
+                foreach (var pair in location.Objects.Pairs)
+                {
+                    if (!IsPipe(pair.Value))
+                    {
+                        if (pair.Value.modData.ContainsKey(MachineSync.Key)) found = true;
+                        continue;
+                    }
+                    if (!pair.Value.modData.TryGetValue(RevisionKey, out var stamp) || !Guid.TryParseExact(stamp, "N", out _))
+                        Stamp(pair.Value);
+                    found = true;
+                }
+                if (found)
                 {
                     Active.Add(location);
                     Layouts.GetOrCreateValue(location).Reset();
@@ -216,19 +493,18 @@ public sealed class ModEntry : Mod
             });
         }
 
-        long now = Environment.TickCount64;
-        if (Layouts.TryGetValue(Game1.currentLocation, out var current)) current.Advance(now);
         if (!clock.Due(now, Active.Count > 0 && Game1.shouldTimePass())) return;
         foreach (var location in Active)
         {
             var layout = Layouts.GetOrCreateValue(location);
             var map = layout.Map ??= Scan(location);
+            if (layout.RefreshMachines) SyncMachines(location, layout, map);
             if (map.Visible.Count == 0)
             {
                 Active.Remove(location);
                 continue;
             }
-            map.Run(layout.Rotation, location == Game1.currentLocation ? layout.Animate : null, now, clock.Interval);
+            RunLocation(location, layout, map, now);
         }
     }
 }

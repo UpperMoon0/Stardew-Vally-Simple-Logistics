@@ -1,8 +1,8 @@
 {
-  "Name": "NsTut Automation",
+  "Name": "Simple Logistics",
   "Author": "NsTut",
-  "Version": "0.7.10",
-  "Description": "Craft configurable transfer pipes for storage and production.",
+  "Version": "0.8.0",
+  "Description": "Move items between chests and machines with walkable pipes, filters and bridges in solo or co-op.",
   "UniqueID": "NsTut.Automation",
   "EntryDll": "NsTut.Automation.dll",
   "MinimumApiVersion": "4.1.0",

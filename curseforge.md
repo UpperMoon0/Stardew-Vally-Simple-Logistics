@@ -17,6 +17,20 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 - **Make charcoal.** Feed hardwood to a wood chipper and send its wood to a charcoal kiln. Keep enough wood available for a full batch.
 - **Cross paths.** Use a bridge to keep two routes separate at a crossing. Close unwanted side connections between parallel lines.
 
+## Filters and connections
+
+Choose a chest or machine in the pipe editor. Use **Allow** or **Block** to filter up to five item types per side. Search by name or item ID. Both the Pull and Receive rules must allow the item. Give preferred destinations **High** priority and overflow storage **Low** priority.
+
+A junction joins open sides. A bridge keeps the two crossing lines separate. A red collar means a Pull connection is missing its source. Check the chest or machine on that side.
+
+## Play together
+
+Everyone on the farm can build and edit the same networks. They keep running when the player who built them leaves. Transfers involving an open chest pause until it closes. Farmhands can close a pipe connection to take over an automated machine by hand. If the host sees a compatibility warning, check that everyone has the same build before continuing.
+
 ## Installation
 
-For single-player Stardew Valley 1.6.15 on PC with SMAPI 4.1.0 or later. Extract the ZIP into the game's Mods folder, keeping the NsTut.Automation folder intact. Launch with SMAPI.
+Install the same version on the host and every farmhand’s PC. Split-screen players share one installation.
+
+1. Check the latest file for supported Stardew Valley versions and install [SMAPI](https://smapi.io/) on PC.
+2. Close the game and extract the ZIP into the game's Mods folder. Keep the **NsTut.Automation** folder intact. When updating, replace the DLL and manifest there and keep your config.
+3. Launch through SMAPI and open the crafting menu to find **Transfer Pipe**.
