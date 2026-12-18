@@ -14,6 +14,7 @@ void Check(string name, bool ok)
 var east = new Pipe(Side.West, Side.East);
 var west = new Pipe(Side.East, Side.West);
 var input = new Chest { QualifiedItemId = "(BC)130", Space = 10 };
+input.Items.Add(new Item { Stack = 1 });
 var furnace = new Machine { QualifiedItemId = "(BC)13" };
 Machine? Neighbor(Side side) => side switch
 {
@@ -63,6 +64,7 @@ Check("collection does not reload", furnace.Reset && furnace.heldObject.Value is
 furnace.QualifiedItemId = "(BC)10";
 Transfer(east, Neighbor);
 Check("unsupported machine", furnace.Loads == 1);
+input.Items.Clear();
 var output = new Chest { QualifiedItemId = "(BC)232" };
 input.Items.Add(new Item { Stack = 2 });
 void Move() => Transfer(east, side => side == Side.West ? input : output);
@@ -76,40 +78,126 @@ Move();
 Check("empty source cannot duplicate", input.Items.Count == 0 && output.Stored == 2);
 
 Ports? saved = null;
-var menu = new PipeMenu(default, value => saved = value);
+var devices = Ports.Sides.ToDictionary(side => side, _ => "(BC)130");
+var menu = new PipeMenu(default, value => saved = value, devices);
 void Click(int x, int y) => menu.receiveLeftClick(menu.xPositionOnScreen + x, menu.yPositionOnScreen + y);
-Click(420, 98);
-Click(360, 305);
-Click(460, 205);
-Click(560, 155);
+void SelectSide(Side side)
+{
+    var (dx, dy) = Pipe.Offset(side);
+    Click(184 + dx * 102, 217 + dy * 99);
+}
+void SetMode(Port mode) => Click(mode == Port.Auto ? 415 : mode == Port.Pull ? 535 : 655, 175);
+Click(240, 390);
+SelectSide(Side.West);
+SetMode(Port.Pull);
+SelectSide(Side.East);
+SetMode(Port.Auto);
+SelectSide(Side.North);
+SetMode(Port.Closed);
 Check("menu changes are drafts", saved == null);
-Click(430, 424);
-var configured = new Ports(Port.Closed, Port.Send, Port.Auto, Port.Pull, true);
+Click(631, 495);
+var configured = new Ports(Port.Closed, Port.Auto, Port.Auto, Port.Pull, true);
 Check("bridge sides saved independently", saved == configured && menu.Closed);
-menu = new PipeMenu(configured, value => saved = value);
-Click(90, 98);
-Click(230, 427);
+menu = new PipeMenu(configured, value => saved = value, devices);
+Click(90, 398);
+Click(480, 492);
 Check("cancel preserves mode", saved == configured && menu.Closed);
-menu = new PipeMenu(configured, value => saved = value);
-Click(150, 152);
+menu = new PipeMenu(configured, value => saved = value, devices);
+SetMode(Port.Auto);
 menu.receiveKeyPress(Microsoft.Xna.Framework.Input.Keys.Escape);
 Check("escape preserves sides", saved == configured && menu.Closed);
 Game1.uiViewport = new(0, 0, 800, 600);
-menu = new PipeMenu(default, value => saved = value);
+menu = new PipeMenu(default, value => saved = value, devices);
 menu.gameWindowSizeChanged(default, Game1.uiViewport);
-Check("resize recenters", menu.xPositionOnScreen == 64 && menu.yPositionOnScreen == 54);
+Check("resize recenters", menu.xPositionOnScreen == 24 && menu.yPositionOnScreen == 25);
 foreach (var side in Ports.Sides)
-foreach (var mode in Enum.GetValues<Port>())
+foreach (var mode in new[] { Port.Auto, Port.Pull, Port.Closed })
 {
     var expected = configured.Set(side, mode);
-    menu = new PipeMenu(configured, value => saved = value);
-    Click(160 + (int)mode * 100, 155 + ((int)side - 1) * 50);
-    Click(430, 424);
+    menu = new PipeMenu(configured, value => saved = value, devices);
+    SelectSide(side);
+    SetMode(mode);
+    Click(631, 495);
     if (saved != expected || Ports.Read(expected.Encode(), null, null) != expected)
         throw new Exception("Failed port menu or reload");
 }
-Check("all 20 port controls and reload", true);
-Check("legacy direct route isolated", Ports.Read(null, "West", "East") == Ports.Shut.Set(Side.West, Port.Pull).Set(Side.East, Port.Send));
+Check("all 12 inventory controls and reload", true);
+foreach (var side in Ports.Sides)
+foreach (bool pipe in new[] { true, false })
+foreach (bool close in new[] { true, false })
+{
+    var adjacent = new Dictionary<Side,string>();
+    var pipeFaces = new HashSet<Side>();
+    if (pipe) { adjacent[side] = "pipe"; pipeFaces.Add(side); }
+    menu = new PipeMenu(configured, value => saved = value, adjacent, pipeSides:pipeFaces);
+    SelectSide(side);
+    Click(close ? 625 : 445,170);
+    Click(385,390);
+    if (Game1.keyboardDispatcher.Subscriber != null) throw new Exception("Hidden picker opened");
+    Click(631,495);
+    var expected = configured.Set(side,close ? Port.Closed : pipe ? Port.Link : Port.Auto);
+    if (saved != expected || !menu.Closed) throw new Exception("Context mode failed");
+}
+Check("all 16 pipe and empty-side controls hide filters",true);
+var legacy = new Ports(Port.Link,Port.Pull,Port.Auto,Port.Closed)
+    { Rules = new Routing(default,new Rule(1,false,new[]{"(O)378"}),default,default) };
+menu = new PipeMenu(legacy, value => saved = value, new() { [Side.North] = "chest" });
+SelectSide(Side.East);
+Click(631,495);
+Check("replaced or removed neighbors keep saved modes and rules",saved == legacy);
+
+var samples = Enumerable.Range(0,24).Select(i => $"(O){i}").ToList();
+menu = new PipeMenu(configured, value => saved = value, devices, samples:samples);
+SelectSide(Side.West);
+Click(650,273);
+Click(660,330);
+Click(380,390);
+Click(657,401);
+Click(382,150);
+Click(458,385);
+menu.receiveKeyPress(Microsoft.Xna.Framework.Input.Keys.Escape);
+Check("escape backs out of sample picker", !menu.Closed);
+Click(631,495);
+var settings = saved!.Value.Rules;
+Check("item sample and priority saved on selected side only", settings.West.Priority == 1
+    && settings.West.Exclude && !settings.West.Accepts("(O)20") && settings.East == default && samples.Count == 24);
+Check("serialized rule round trip", Routing.TryRead(settings.Encode(), out var loaded) && !loaded.West.Accepts("(O)20")
+    && loaded.West.Accepts("(O)21") && loaded.West.Priority == 1);
+Check("malformed rules rejected", !Routing.TryRead("{",out _));
+menu = new PipeMenu(saved.Value, value => saved = value, devices, samples:samples);
+SelectSide(Side.West);
+menu.receiveRightClick(menu.xPositionOnScreen+380, menu.yPositionOnScreen+390);
+Click(631,495);
+Check("right click clears sample", !saved.Value.Rules.West.HasFilter && !settings.West.Accepts("(O)20"));
+menu = new PipeMenu(configured, value => saved = value, devices, samples:samples,
+    name: id => id == "(O)378" ? "Copper Ore" : id, catalog: () => new[] { "(O)378" });
+SelectSide(Side.East);
+Click(380,390);
+Click(657,401);
+menu.RecieveTextInput("CoPpX");
+menu.RecieveCommandInput((char)13);
+Check("no matches keeps picker open", Game1.keyboardDispatcher.Subscriber == menu);
+menu.RecieveCommandInput((char)8);
+menu.RecieveTextInput("er");
+menu.RecieveCommandInput((char)13);
+Click(631,495);
+Check("case-insensitive search resets page and finds unowned item", saved!.Value.Rules.East.Items?.Single() == "(O)378");
+Check("picking a result releases keyboard", Game1.keyboardDispatcher.Subscriber == null);
+menu = new PipeMenu(configured, value => saved = value, devices, samples:samples);
+SelectSide(Side.East);
+Click(380,390);
+menu.RecieveTextInput("missing");
+Click(685,95);
+Click(380,155);
+Click(631,495);
+Check("clear search restores available items", saved!.Value.Rules.East.Items?.Single() == samples[0]);
+menu = new PipeMenu(configured, value => saved = value, devices, samples:samples);
+SelectSide(Side.East);
+Click(380,390);
+menu.receiveKeyPress(Microsoft.Xna.Framework.Input.Keys.Escape);
+Check("escape releases search focus", !menu.Closed && Game1.keyboardDispatcher.Subscriber == null);
+Check("old Send becomes Auto and Closed stays closed", Ports.Read("J0342",null,null) == new Ports(Port.Auto,Port.Auto,Port.Closed,Port.Pull));
+Check("legacy direct route isolated", Ports.Read(null, "West", "East") == Ports.Shut.Set(Side.West, Port.Pull).Set(Side.East, Port.Auto));
 Check("old disabled stays disabled", Ports.Read(null, "Off", "East") == Ports.Shut);
 Check("corrupt config fails closed", Ports.Read("B0009", null, null) == Ports.Shut);
 Check("fresh pipe automatic", Ports.Read(null, null, null) == default);
@@ -122,14 +210,16 @@ Ports Direct(Machine? from, Machine? to)
     return net.Visible[Vector2.Zero];
 }
 Check("missing target retracts only output", Direct(input, null) == Ports.Shut.Set(Side.West, Port.Pull));
-Check("missing source retracts only input", Direct(null, furnace) == Ports.Shut.Set(Side.East, Port.Send));
+Check("missing source retracts only input", Direct(null, furnace) == Ports.Shut.Set(Side.East, Port.Auto));
 Check("replacing endpoint restores route", Direct(input, furnace) == Ports.Read(null, "West", "East"));
 Check("unsupported endpoint stays capped", Direct(input, new Machine()).East == Port.Closed);
 Check("machine pair cannot transfer", !Production.TryMove(furnace, new Machine { QualifiedItemId = "(BC)12" }));
 
+input.Items.Add(new Item { Stack = 1 });
 Check("failed recipe gives no pulse", !Transfer(east, Neighbor));
 furnace.LoadSucceeds = true;
 Check("machine accepts recipe", Transfer(east, Neighbor));
+input.Items.Clear();
 input.Items.Add(new Item { Stack = 1 });
 bool TryMove() => Transfer(east, side => side == Side.West ? input : output);
 Check("blocked chest gives no pulse", !TryMove());
@@ -142,6 +232,15 @@ input.Space++;
 Check("partial harvest pulses", Transfer(west, Neighbor));
 
 var sheet = PipeArt.Build();
+var icon = PipeArt.MenuIcon;
+var opaque = (from y in Enumerable.Range(0, icon.Height)
+              from x in Enumerable.Range(0, icon.Width)
+              where sheet[(icon.Y + y) * PipeArt.Width + icon.X + x].A != 0
+              select (x, y)).ToArray();
+Check("menu icon fills a separate square cell", icon.Width == 16 && icon.Height == 16 && icon.X >= 16
+    && opaque.Min(p => p.x) == 0 && opaque.Max(p => p.x) == 15
+    && opaque.Min(p => p.y) == 0 && opaque.Max(p => p.y) == 15);
+
 var frames = new HashSet<Rectangle>();
 for (int mask = 0; mask < 16; mask++)
 foreach (bool bridge in new[] { false, true })
@@ -166,13 +265,13 @@ foreach (Side send in Ports.Sides)
 {
     if (pull == send) continue;
     var route = new Pipe(pull, send);
-    var visible = Ports.Shut.Set(pull, Port.Pull).Set(send, Port.Send);
+    var visible = Ports.Shut.Set(pull, Port.Pull).Set(send, Port.Auto);
     var idle = PipeArt.Shape(visible);
     var (ix, iy) = Pipe.Offset(pull);
     var (ox, oy) = Pipe.Offset(send);
     bool straight = ix == -ox && iy == -oy;
     var hover = PipeArt.Arrow(pull, Port.Pull);
-    var arrow = PipeArt.Arrow(send, Port.Send);
+    var arrow = PipeArt.Arrow(send, Port.Auto);
     bool hasIn = false, hasOut = false;
     for (int y = 0; y < 16; y++)
     for (int x = 0; x < 16; x++)

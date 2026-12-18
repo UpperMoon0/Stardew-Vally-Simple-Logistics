@@ -6,7 +6,6 @@ internal static class PipeArt
 {
     // 16 connection masks each for junctions and bridges, plus icon and arrow overlays.
     public const int Width = 16 * 16, Height = 80;
-    public const int PulseMilliseconds = 600;
 
     private static Color Ink(char key) => key switch
     {
@@ -22,10 +21,36 @@ internal static class PipeArt
         _ => Color.Transparent
     };
 
+    // Spare atlas cell next to the standard big-craftable placement sprite.
+    public static readonly Rectangle MenuIcon = new(16, 0, 16, 16);
+
+    private static readonly string[] IconRows =
+    {
+        ".........####...",
+        "........#hyyg#..",
+        ".......#yhhygg#.",
+        "......#ybygygcc#",
+        ".....#yhgbcggcb#",
+        "....#yhygcdbgcb#",
+        "...#yhygccb#bc#.",
+        "..####gccbd###..",
+        ".#hhygg#bd#.....",
+        "#hybdbc#d#......",
+        "#yb###bg#.......",
+        "#gb###bg#.......",
+        "#gcdddcg#.......",
+        ".#ycccyc#.......",
+        "..#gygc#........",
+        "...####........."
+    };
+
     public static Color[] Build()
     {
         var sheet = new Color[Width * Height];
         Paint(sheet, new Rectangle(0, 16, 16, 16), default);
+        for (int y = 0; y < MenuIcon.Height; y++)
+        for (int x = 0; x < MenuIcon.Width; x++)
+            sheet[(MenuIcon.Y + y) * Width + MenuIcon.X + x] = Ink(IconRows[y][x]);
         for (int mask = 0; mask < 16; mask++)
         {
             var open = Ports.Sides.Where(side => (mask & Bit(side)) != 0).ToArray();
@@ -36,7 +61,7 @@ internal static class PipeArt
             PaintJoint(sheet, mask, true);
         }
         foreach (Side side in Ports.Sides)
-        foreach (Port mode in new[] { Port.Pull, Port.Send })
+        foreach (Port mode in new[] { Port.Pull, Port.Auto })
         {
             var bounds = Arrow(side, mode);
             for (int y = 0; y < 16; y++)

@@ -1,3 +1,4 @@
+using StardewValley.Inventories;
 using StardewValley;
 using StardewValley.Objects;
 using StardewValley.GameData.Machines;
@@ -11,47 +12,99 @@ internal static class Production
         obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
 
     private static bool Machine(Placed obj) => obj.QualifiedItemId is
-        "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13";
+        "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13"
+        or "(BC)211" or "(BC)114" or "(BC)20" or "(BC)163";
 
     public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Machine(obj));
 
-    public static bool TryMove(Placed source, Placed target)
+    public static bool CanSupply(Placed source)
+    {
+        if (source is not Chest chest)
+            return source.readyForHarvest.Value && source.heldObject.Value != null;
+        for (int i = 0; i < chest.Items.Count; i++)
+            if (chest.Items[i] is { Stack: > 0 }) return true;
+        return false;
+    }
+
+    private static bool Idle(Placed machine) => Machine(machine) && machine.heldObject.Value is null
+        && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0;
+
+    private static bool Allowed(Item item, Rule pull, Rule send) =>
+        pull.Accepts(item.QualifiedItemId) && send.Accepts(item.QualifiedItemId);
+
+    public static bool TryMove(Placed source, Placed target, Rule pull = default, Rule send = default)
     {
         if (ReferenceEquals(source, target)) return false;
         if (source is Chest input && Storage(input))
         {
             if (target is Chest output && Storage(output))
-                return MoveOne(input, output);
-            else if (Machine(target) && target.heldObject.Value is null
-                && !target.readyForHarvest.Value && target.MinutesUntilReady <= 0)
+                return MoveOne(input, output, pull, send);
+            if (!Idle(target)) return false;
+            if (!pull.HasFilter && !send.HasFilter)
                 return target.AttemptAutoLoad(input.Items, Game1.player);
-        }
-        else if (Machine(source) && target is Chest destination && Storage(destination)
-            && source.readyForHarvest.Value && source.heldObject.Value is { } product)
-        {
-            int before = product.Stack;
-            var remainder = destination.addItem(product);
-            int moved = before - (remainder?.Stack ?? 0);
-            source.heldObject.Value = (Placed?)remainder;
-            if (remainder is null)
+
+            // Mirror the game's hopper for eligible primary inputs. Auxiliary fuel
+            // still comes from this chest, never from the player's backpack.
+            var previous = Placed.autoLoadFrom;
+            try
             {
-                source.readyForHarvest.Value = false;
-                source.showNextIndex.Value = false;
-                source.ResetParentSheetIndex();
+                Placed.autoLoadFrom = input.Items;
+                for (int i = 0; i < input.Items.Count; i++)
+                {
+                    var item = input.Items[i];
+                    if (item is { Stack: > 0 } && Allowed(item, pull, send)
+                        && target.performObjectDropInAction(item, false, Game1.player, false)) return true;
+                }
+                return false;
             }
-            if (moved > 0)
-                MachineDataUtility.UpdateStats(source.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
-            return moved > 0;
+            finally { Placed.autoLoadFrom = previous; }
         }
-        return false;
+
+        if (!Machine(source) || !source.readyForHarvest.Value || source.heldObject.Value is not { } product
+            || !Allowed(product, pull, send)) return false;
+        int before = product.Stack;
+        Placed? remainder;
+        if (target is Chest destination && Storage(destination))
+            remainder = (Placed?)destination.addItem(product);
+        else if (Idle(target))
+        {
+            // Stage a copy so a failed recipe leaves the finished stack intact.
+            // Only commit the amount actually consumed by the native machine.
+            var copy = product.getOne();
+            copy.Stack = before;
+            var staging = new Inventory { copy };
+            var previous = Placed.autoLoadFrom;
+            try
+            {
+                if (!target.AttemptAutoLoad(staging, Game1.player)) return false;
+            }
+            finally { Placed.autoLoadFrom = previous; }
+            int left = staging.Count == 0 ? 0 : staging[0]?.Stack ?? 0;
+            if (left >= before) return false;
+            remainder = left > 0 ? product : null;
+            if (remainder != null) remainder.Stack = left;
+        }
+        else return false;
+
+        int moved = before - (remainder?.Stack ?? 0);
+        source.heldObject.Value = remainder;
+        if (remainder is null)
+        {
+            source.readyForHarvest.Value = false;
+            source.showNextIndex.Value = false;
+            source.ResetParentSheetIndex();
+        }
+        if (moved > 0)
+            MachineDataUtility.UpdateStats(source.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
+        return moved > 0;
     }
 
-    private static bool MoveOne(Chest source, Chest destination)
+    private static bool MoveOne(Chest source, Chest destination, Rule pull, Rule send)
     {
         for (int i = 0; i < source.Items.Count; i++)
         {
             var item = source.Items[i];
-            if (item is null || item.Stack <= 0)
+            if (item is null || item.Stack <= 0 || !Allowed(item, pull, send))
                 continue;
             // Preserve the actual item for singletons with unique state.
             var transfer = item.Stack == 1 ? item : item.getOne();
@@ -63,7 +116,7 @@ internal static class Production
                     item.Stack--;
                 return true;
             }
-            return false;
+            // Another eligible stack may still fit an existing destination stack.
         }
         return false;
     }

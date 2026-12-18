@@ -1,38 +1,58 @@
-# NsTut Automation 0.4.0
+# NsTut Automation 0.7.1
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
 ## Build a line
 
-Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. Right-click a pipe, choose one setting per compass side and click **Save**. **Cancel** and **Esc** discard changes.
+Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. New pipes visually connect to adjacent pipes, supported chests and machines. Only Pull extracts items. With no Pull on a connected line, nothing moves. Right-click a pipe and click a neighbor in the diagram. Choose the mode on the right, repeat for any other sides and click **Save**. **Cancel** and **Esc** discard changes.
 
-| Side setting | Effect |
-| --- | --- |
-| Auto | Connect to adjacent pipes, avoiding obvious parallel runs. Never access storage or machines on this side. |
-| Link | Force a pipe connection where Auto skipped it. The opposite side must allow pipe links. |
-| Pull | Take from the adjacent chest or collect finished goods from the adjacent machine. |
-| Send | Deliver to the adjacent chest or load the adjacent machine. |
-| Closed | Cut this connection on both ends. Overrides Link. |
+| Neighbor | Available modes | Default behavior |
+| --- | --- | --- |
+| Chest or machine | Receive, Pull, Closed | Receive items. Pull extracts items or finished products. |
+| Another pipe | Connected, Closed | Join compatible pipes. Select Connected to join parallel lines deliberately. |
+| Empty tile | Auto-connect, Closed | Connect when a pipe, supported chest or machine is placed there. |
 
-For a west-to-east line, set the first pipe's West side to Pull and the last pipe's East side to Send. Leave intermediate pipes on Auto. A single pipe can have both settings. Hover over an endpoint pipe for turquoise input and gold output arrows. A turquoise pulse follows a successful transfer.
+Closed blocks the edge from either end. Filters and priority appear only for Receive and Pull on a chest or machine. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
+
+For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. Hover over an endpoint pipe for turquoise input and gold output arrows. A turquoise pulse follows a successful transfer.
+
+**Upgrading from 0.6.x** â€” Saved Send sides become Auto with the same filters and priority. Previously neutral Auto sides can now receive items from an existing Pull on their network. Set unwanted destinations to Closed. When multiple sides in one network touch the same destination, a filtered or prioritized connection takes precedence over an unconfigured one.
+
+## Filtering and priority
+
+Select a chest or machine on a **Pull** or **Receive** side in the diagram. The arrow points in the direction items travel. Rules belong to that side and stay saved if you switch its mode.
+
+1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Equal priorities take turns.
+2. Choose **Allow** to pass only listed items or **Block** to reject listed items. Empty lists pass everything.
+3. Click **+** and start typing a name or item ID. Search includes the object catalog, even items you do not have. Press Enter to select the first match on the current page. Click X to clear the search and show samples from adjacent chests, machine outputs and your backpack. The picker copies the type without moving the item. Use Prev and Next to page, click a filled slot to replace its sample or right-click to remove it. You can list five types per side. Esc closes the picker first.
+4. Save the pipe. The Pull and Receive filters must both allow the primary item. Quality and flavor variants sharing a qualified item ID match together. A recipe can also consume required fuel from its source chest.
+
+For example, set a furnace's Receive side to High and allow copper ore. Set an overflow chest to Low. Keep coal with the ore and block coal on the overflow chest so it stays available for smelting. If the furnace cannot accept the recipe, another matching destination can receive the ore.
 
 ## Separate, cross or combine
 
-- **Adjacent lines** can run side by side. Auto uses local neighbors and cannot infer every layout. To guarantee isolation, set one side of each unwanted shared edge to Closed. To reconnect, return that side to Auto or Link and check that the other side allows links.
+- **Adjacent lines** can run side by side. Automatic routing uses local neighbors and cannot infer every layout. To guarantee isolation, set one side of each unwanted shared edge to Closed. To reconnect, select Connected and check that the other side allows links.
 - **Bridge** keeps north/south and east/west independent on the same tile. The raised horizontal pipe passes over the vertical pipe. Both can transfer at once. The lines can still meet at a junction elsewhere.
-- **Junction** connects all open pipe links. Use branches and multiple Pull and Send sides for many-to-many routing. Use Link to force a branch when Auto leaves a gap. A bridge and junction use the same item.
-- Existing configured 0.3.0 pipes keep their two endpoint sides and close unused sides. To extend one, change the side facing the new pipe to Auto. Previously saved Off settings remain closed. New pipes start with all sides on Auto.
+- **Junction** connects all open pipe links. Use branches and multiple Pull and Receive sides for many-to-many routing. Use Connected to force a branch when Auto leaves a gap. A bridge and junction use the same item.
+- Existing configured 0.3.0 pipes keep their two endpoint sides and close unused sides. To extend one, select Connected on the side facing the new pipe. Previously saved Off settings remain closed. New pipes use the defaults above.
 
 ## Routing
 
-Every ten in-game minutes each distinct source gets up to one successful transfer per connected network. Source priority rotates. Destinations are tried in round-robin order, skipping full chests, busy machines and incompatible pairs. Rotation resets on reload. Each successful transfer follows a shortest path. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
+Active networks check every 250 milliseconds of unpaused real time by default. Each distinct source gets up to one successful transfer per connected network per check. A chest feeding another chest can move four items per second. Machine processing time still follows the game clock.
 
-- Chest to chest moves one item from the first occupied slot. If every destination rejects it, the item waits.
+Change `TransferIntervalMs` in `Mods/NsTut.Automation/config.json` and restart the game to adjust the interval from 50 to 5000 milliseconds. A game pause or frame stall does not cause a burst of missed transfers.
+
+Locations with pipes cache their connections, endpoint groups and frequently used animation paths. Placement, removal and configuration changes invalidate the layout. An idle group backs off to a one-second retry at default speed. Chest changes wake affected groups for the next check. Long routes transfer immediately and display a traveling pulse independently of the schedule.
+
+Round-robin order rotates within each priority tier, skipping full chests, busy machines and incompatible pairs. Rotation resets on reload. Each successful transfer follows a shortest path. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
+
+- Chest to chest moves one item from the first eligible slot that fits. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
 - Machine to chest takes finished goods only. Overflow stays in the machine.
-- Machine to machine is unsupported. Add an intermediate chest between two networks.
+- Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. No other inventories contribute fuel or combine stacks during a direct handoff. Use a buffer chest for recipes that need multiple ingredients or several batches.
+- A wood chipper can supply a charcoal kiln when it produces at least ten wood. A cheese press or keg can feed a compatible cask in a valid aging location.
 
-Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers and furnaces. A shared network does not filter by item type. Separate raw ingredients and finished goods when they need different destinations. Avoid overlapping automation mods.
+Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines and casks. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
 
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
@@ -51,7 +71,7 @@ To install into the game's Mods folder, run the following with your game path. O
 dotnet build src -c Release -p:EnableModDeploy=true '-p:GamePath=D:\SteamLibrary\steamapps\common\Stardew Valley'
 ```
 
-The tests exercise menus, topology, pixel data, pulse paths and simulated storage and machine calls. Test in a disposable save before relying on a production setup.
+The tests exercise filters, priority fallback, direct handoffs, timing, idle wakeup, menus, topology, pixel data, pulse paths and simulated storage and machine calls. The cached-route microbenchmark excludes rendering and real game inventory costs. Test in a disposable save before relying on a production setup.
 
 ## Gameplay checks
 

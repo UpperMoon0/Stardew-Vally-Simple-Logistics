@@ -1,9 +1,10 @@
 namespace NsTut.Automation;
 
-internal enum Port { Auto, Link, Pull, Send, Closed }
+internal enum Port { Auto, Link, Pull, Closed = 4 }
 
 internal readonly record struct Ports(Port North, Port East, Port South, Port West, bool Bridge = false)
 {
+    public Routing Rules { get; init; } = default;
     public static readonly Side[] Sides = { Side.North, Side.East, Side.South, Side.West };
     public static readonly Ports Shut = new(Port.Closed, Port.Closed, Port.Closed, Port.Closed);
 
@@ -36,7 +37,7 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         {
             if (pull == null && send == null) return default;
             var old = new Pipe(Pipe.Read(pull), Pipe.Read(send));
-            return old.Active ? Shut.Set(old.Pull, Port.Pull).Set(old.Output, Port.Send) : Shut;
+            return old.Active ? Shut.Set(old.Pull, Port.Pull).Set(old.Output, Port.Auto) : Shut;
         }
         if (data.Length != 5 || data[0] is not ('B' or 'J')) return Shut;
         var result = new Ports { Bridge = data[0] == 'B' };
@@ -44,7 +45,8 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         {
             int value = data[(int)side] - '0';
             if (value < 0 || value > (int)Port.Closed) return Shut;
-            result = result.Set(side, (Port)value);
+            // Old Send ports are now receiving Auto ports. Keep Closed at its saved value.
+            result = result.Set(side, value == 3 ? Port.Auto : (Port)value);
         }
         return result;
     }
