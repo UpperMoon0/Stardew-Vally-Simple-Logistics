@@ -37,3 +37,5 @@ Install the same version on the host and every farmhand’s PC. Split-screen pla
 1. Check the latest file for supported Stardew Valley versions and install [SMAPI](https://smapi.io/) on PC.
 2. Close the game and extract the ZIP into the game's Mods folder. Keep the **NsTut.Automation** folder intact. When updating, replace the DLL and manifest there and keep your config.
 3. Launch through SMAPI and open the crafting menu to find **Transfer Pipe**.
+
+[Source code and routing guide](https://github.com/UpperMoon0/Stardew-Vally-Simple-Logistics)
