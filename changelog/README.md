@@ -1,0 +1,1 @@
+For a release, increase Version in src/manifest.json and add changelog/<version>.md in the same main push. Wait for the release before pushing another change. Jenkins builds the ZIP and the central publisher targets CurseForge project 1884319. Editing curseforge.md updates the description independently. Version 0.7.10 is the setup baseline.
