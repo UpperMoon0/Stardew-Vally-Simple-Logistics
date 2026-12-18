@@ -118,6 +118,20 @@ internal static class SharedChecks
         sync.Set(machineTile, harvestStamp);
         sync.Prune(new());
         check("removed machine leaves no pending guard", !sync.Pending(machineTile));
+        var replies = new GuardReplies();
+        MachineSync.Request Ask() => new() { Location = "Farm",
+            Entries = new() { new() { Stamp = loadStamp }, new() { Stamp = harvestStamp } } };
+        var received = new List<string>();
+        replies.Observe(Ask(), 100, entry => entry.Stamp == loadStamp);
+        replies.Flush("Farm", 105, _ => true, received.AddRange);
+        check("manual changes have time to replicate before acknowledgement", received.Count == 0);
+        replies.Flush("Farm", 106, _ => true, received.AddRange);
+        check("only previously seen roles acknowledged", received.SequenceEqual(new[] { loadStamp }));
+        replies.Observe(Ask(), 200, _ => true);
+        replies.Flush("Farm", 206, _ => false, received.AddRange);
+        replies.Observe(Ask(), 300, _ => true);
+        replies.Flush("Town", 306, _ => true, received.AddRange);
+        check("changed guards and warped farmhands cannot acknowledge", received.Count == 1 && !replies.Any);
         var product = kiln.heldObject.Value;
         var stock = new Chest { QualifiedItemId = "(BC)130", Space = 1 };
         check("harvest is staged before moving between network parents",

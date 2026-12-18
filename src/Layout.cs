@@ -6,6 +6,7 @@ internal sealed class Layout
 {
     public Network? Map;
     public long NextNotice;
+    public readonly GuardReplies Replies = new();
     public readonly MachineSync Machines = new();
     public bool RefreshMachines = true;
     public List<(StardewValley.Object Pipe, string? Modes)>? RemoteModes;

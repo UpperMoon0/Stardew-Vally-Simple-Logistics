@@ -176,3 +176,29 @@ internal sealed class MachineSync
         }
     }
 }
+
+// Vanilla location changes are broadcast every three game ticks. Let any
+// last manual action flush before telling the host it may start transferring.
+internal sealed class GuardReplies
+{
+    private readonly Queue<(int Seen, MachineSync.Request Request)> queue = new();
+
+    public void Observe(MachineSync.Request request, int tick, Func<MachineSync.Entry, bool> matches)
+    {
+        request.Entries.RemoveAll(entry => !matches(entry));
+        if (request.Entries.Count != 0) queue.Enqueue((tick, request));
+    }
+
+    public void Flush(string location, int tick, Func<MachineSync.Entry, bool> matches, Action<string[]> reply)
+    {
+        while (queue.TryPeek(out var head) && unchecked(tick - head.Seen) >= 6)
+        {
+            queue.Dequeue();
+            if (location != head.Request.Location) continue;
+            var stamps = head.Request.Entries.Where(matches).Select(entry => entry.Stamp).ToArray();
+            if (stamps.Length > 0) reply(stamps);
+        }
+    }
+
+    public bool Any => queue.Count > 0;
+}

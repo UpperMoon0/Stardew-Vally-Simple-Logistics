@@ -362,12 +362,7 @@ public sealed class ModEntry : Mod
             var request = e.ReadAs<MachineSync.Request>();
             var room = Game1.currentLocation;
             if (request?.Location != room.NameOrUniqueName || request.Entries is not { Count: <= 128 }) return;
-            var confirmed = new List<string>();
-            foreach (var entry in request.Entries)
-                if (room.Objects.TryGetValue(new Vector2(entry.X, entry.Y), out var machine)
-                    && machine.modData.TryGetValue(MachineSync.Key, out var stamp) && stamp == entry.Stamp)
-                    confirmed.Add(stamp);
-            if (confirmed.Count > 0) Send(confirmed.ToArray(), Ready, new[] { e.FromPlayerID });
+            Layouts.GetOrCreateValue(room).Replies.Observe(request, Game1.ticks, MatchesGuard);
             return;
         }
         if (e.Type == Conflict) Changed();
@@ -377,6 +372,12 @@ public sealed class ModEntry : Mod
             e.ReadAs<PulseBatch>()?.Play(location.NameOrUniqueName, Layouts.GetOrCreateValue(location).Animate);
         }
     }
+
+    private static bool MatchesGuard(MachineSync.Entry entry) =>
+        Game1.currentLocation.Objects.TryGetValue(new Vector2(entry.X, entry.Y), out var machine)
+        && machine.modData.TryGetValue(MachineSync.Key, out var stamp) && stamp == entry.Stamp;
+
+    private void ConfirmGuards(string[] stamps) => Send(stamps, Ready, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
 
     private static void SyncMachines(GameLocation location, Layout layout, Network map)
     {
@@ -456,7 +457,12 @@ public sealed class ModEntry : Mod
         long now = Environment.TickCount64;
         if (Layouts.TryGetValue(Game1.currentLocation, out var current))
         {
-            if (!Context.IsMainPlayer && e.IsMultipleOf(6)) RefreshView(current);
+            if (!Context.IsMainPlayer)
+            {
+                if (e.IsMultipleOf(6)) RefreshView(current);
+                if (current.Replies.Any)
+                    current.Replies.Flush(Game1.currentLocation.NameOrUniqueName, Game1.ticks, MatchesGuard, ConfirmGuards);
+            }
             current.Advance(now);
         }
         if (!Context.IsMainPlayer) return;
