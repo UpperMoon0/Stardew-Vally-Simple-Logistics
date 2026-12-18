@@ -108,7 +108,7 @@ internal static class Production
         return Complete(source, product, before, remainder);
     }
 
-    internal readonly record struct Supply(Placed Source, Item Item, int Slot, int Route);
+    internal readonly record struct Supply(Placed Source, Item Item, int Route);
 
     // Copies can be combined only when Stardew considers the two stacks
     // interchangeable. Keep the original slot and route for every contribution.
@@ -137,7 +137,7 @@ internal static class Production
             parts.Add((supply, copy, item.Stack));
         }
 
-        public void Commit(HashSet<int> used)
+        public void Commit(Dictionary<int,string> used)
         {
             // A loader can clear slots, compact them or throw after consuming
             // ingredients. Attribute leftovers to the last contributors first.
@@ -152,13 +152,19 @@ internal static class Production
                 int left = Math.Min(count, available);
                 remaining[copy] = available - left;
                 if (left == count) continue;
-                used.Add(supply.Route);
+                used[supply.Route] = supply.Item.QualifiedItemId;
                 if (left > 0) supply.Item.Stack = left;
                 if (supply.Source is Chest chest)
                 {
                     // Route alternatives may enumerate different slots of one
                     // chest out of order. Never remove a shifted neighbour.
-                    if (left == 0) chest.Items.Remove(supply.Item);
+                    if (left == 0)
+                        for (int slot = 0; slot < chest.Items.Count; slot++)
+                            if (ReferenceEquals(chest.Items[slot], supply.Item))
+                            {
+                                chest.Items.RemoveAt(slot);
+                                break;
+                            }
                 }
                 else
                 {
@@ -171,7 +177,7 @@ internal static class Production
         }
     }
 
-    internal static void LoadTogether(Placed target, List<Supply> supplies, HashSet<int> used)
+    internal static void LoadTogether(Placed target, List<Supply> supplies, Dictionary<int,string> used)
     {
         if (supplies.Count < 2 || !Idle(target)) return;
         var batch = new Batch();

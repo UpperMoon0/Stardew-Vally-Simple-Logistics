@@ -49,6 +49,40 @@ internal static class RecipeChecks
                 && overflow.Stored == (smelt ? 0 : machineB ? 2 : 1) && (furnace.Loaded == copper) == smelt);
         }
 
+        var preferred = Source(false,wood,4);
+        var bulk = Source(false,wood,100);
+        var batch = new Machine { QualifiedItemId = "(BC)114", Cost = 10, LoadSucceeds = true };
+        var ranked = join with { Rules = new Routing().Set(Side.West,new Rule(1)).Set(Side.North,new Rule(-1)) };
+        Line(ranked,bulk,preferred,batch).Run(new(),null);
+        check("use partial high-priority stock before lower complete stacks", Left(preferred) == 0 && Left(bulk) == 94);
+
+        // Separate lines. One passes a higher-priority machine that rejects its item.
+        var top = new Vector2(0,-1);
+        var left = new Vector2(-1,0);
+        var spare = new Machine { QualifiedItemId = "(BC)114" };
+        var smelter = Furnace();
+        var oreFeed = Source(false,copper,5);
+        var coalFeed = Source(true,coal,1);
+        var sink = new Chest { QualifiedItemId = "(BC)130", Space = 10 };
+        var objects = new Dictionary<Vector2,Machine>
+        {
+            [top*2] = coalFeed, [left*2] = oreFeed, [Vector2.Zero] = smelter,
+            [left+top] = spare, [new(1,-1)] = sink
+        };
+        var x = Ports.Shut.Set(Side.West,Port.Pull).Set(Side.East,Port.Auto).Set(Side.North,Port.Auto)
+            with { Rules = new Routing().Set(Side.North,new Rule(1)) };
+        var y = Ports.Shut.Set(Side.North,Port.Pull).Set(Side.South,Port.Auto).Set(Side.East,Port.Auto)
+            with { Rules = new Routing().Set(Side.East,new Rule(-1)) };
+        var map = new Network(new[] { (top,y), (left,x) }, t => objects.GetValueOrDefault(t));
+        var rotation = new Network.Rotation();
+        coalFeed.readyForHarvest.Value = false;
+        map.Run(rotation,null,0,250);
+        map.Wake(left*2);
+        coalFeed.readyForHarvest.Value = true;
+        map.Run(rotation,null,250,250);
+        check("wake synced feeds and retain offers through a rejected first choice",
+            Left(oreFeed) == 0 && Left(coalFeed) == 0 && sink.Stored == 0 && smelter.Loaded == copper);
+
         var a = Source(true,wood,4);
         var b = Source(true,wood,8);
         var kiln = new Machine { QualifiedItemId = "(BC)114", Cost = 10, LoadSucceeds = true };

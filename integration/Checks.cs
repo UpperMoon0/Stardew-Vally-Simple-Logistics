@@ -113,12 +113,12 @@ public sealed class Checks : Mod
         var smelter = Place(8,"13");
         var load = ModType("Production").GetMethod("LoadTogether", BindingFlags.NonPublic | BindingFlags.Static)!;
         var supplyType = ModType("Production+Supply");
-        HashSet<int> Feed(Obj target, params (Obj Source, Item Item)[] parts)
+        Dictionary<int,string> Feed(Obj target, params (Obj Source, Item Item)[] parts)
         {
             var supplies = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(supplyType))!;
             for (int i = 0; i < parts.Length; i++)
-                supplies.Add(Activator.CreateInstance(supplyType, parts[i].Source, parts[i].Item, 0, i));
-            var used = new HashSet<int>();
+                supplies.Add(Activator.CreateInstance(supplyType, parts[i].Source, parts[i].Item, i));
+            var used = new Dictionary<int,string>();
             load.Invoke(null, new object[] { target, supplies, used });
             return used;
         }
@@ -164,6 +164,10 @@ public sealed class Checks : Mod
         room.Objects.Remove(new Vector2(3,1));
         entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(3,1) });
         Require(pipe.modData[modes] == "B0040", "Reset removed furnace side only");
+
+        previous = pipe.modData[revision];
+        entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(1,1) });
+        Require(previous != pipe.modData[revision], "Removing default Receive invalidates stale editors");
 
         var press = Place(6,"16");
         press.heldObject.Value = ItemRegistry.Create<Obj>("(O)424");

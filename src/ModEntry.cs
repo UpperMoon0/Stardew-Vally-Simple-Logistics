@@ -313,6 +313,7 @@ public sealed class ModEntry : Mod
             var before = Settings(pipe);
             var after = before.Unplug(side);
             if (after != before) Store(pipe, after);
+            else Stamp(pipe); // Invalidate open editors even for a default Receive side.
         }
     }
 
