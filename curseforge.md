@@ -17,6 +17,12 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 - **Make charcoal.** Feed hardwood to a wood chipper and send its wood to a charcoal kiln. Keep enough wood available for a full batch.
 - **Cross paths.** Use a bridge to keep two routes separate at a crossing. Close unwanted side connections between parallel lines.
 
+## Play together
+
+Everyone on the farm can build and edit the same networks. They keep running when the player who built them leaves. Transfers involving an open chest pause until it closes.
+
 ## Installation
 
-For single-player Stardew Valley 1.6.15 on PC with SMAPI 4.1.0 or later. Extract the ZIP into the game's Mods folder, keeping the NsTut.Automation folder intact. Launch with SMAPI.
+Install the same version on the host and every farmhand’s PC. Split-screen players share one installation.
+
+For Stardew Valley 1.6.15 on PC with SMAPI 4.1.0 or later. Extract the ZIP into the game's Mods folder, keeping the NsTut.Automation folder intact. Launch with SMAPI.

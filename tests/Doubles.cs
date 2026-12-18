@@ -58,6 +58,10 @@ namespace StardewValley.Objects
     internal class WoodChipper : Object { public Field<Object?> depositedItem = new(); }
     internal class Chest : Object
     {
+        public int GetActualCapacity() => 36;
+        public bool Locked;
+        public Chest GetMutex() => this;
+        public bool IsLocked() => Locked;
         public int Space, Stored;
         public string? Received, Reject;
         public Item? Last;

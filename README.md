@@ -1,6 +1,14 @@
-# NsTut Automation 0.7.10
+# NsTut Automation 0.8.0
 
-Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
+SMAPI mod for Stardew Valley 1.6.15 on PC. Supports single-player and shared co-op farms.
+
+## Playing together
+
+Install the same build on the host and every farmhand's PC before loading the farm. Split-screen players share one installation. The recipe unlocks for each farmer. Anyone can place, walk over, configure or remove a pipe, regardless of who crafted it. Settings live on the placed pipe in the farm save. Existing pipes keep their settings.
+
+The host runs each network once using the host's transfer interval, even if the builder leaves. Open chests pause transfers involving that chest until the game releases its lock. Farmhands send edits to the host. If two players edit the same pipe, the first save wins. Reopen the editor if someone changed or replaced the pipe.
+
+Animations are sent only to players in the location. Very busy networks may show fewer pulses than actual transfers.
 
 ## Build a line
 
@@ -98,6 +106,16 @@ The tests exercise filters, priority fallback, direct handoffs, timing, idle wak
 ## Optional SMAPI integration checks
 
 Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior. It does not load a farm. The test mod is excluded from the release ZIP.
+
+## Multiplayer checks
+
+Use a disposable farm with one cabin, two matching installations or two split-screen players, and the default 250 ms interval.
+
+1. Have the host place a pipe between two chests. Put 50 wood on the left. Open both editors before saving. Let the farmhand save Pull on the west side, then try saving Closed from the host's stale menu. Expect Pull to remain, a conflict warning and about four moves per second total.
+2. Open the receiving chest on the farmhand. After the lock settles, both counts should stop changing until the menu closes. Confirm the two stacks still total 50. Repeat with the source.
+3. Leave the farm as host. Have the farmhand remove and replace the pipe. The new pipe should start idle. Set Pull again and verify movement and pulses while the host is elsewhere.
+4. Feed a furnace five copper ore and one coal. Pull from the other side into another chest. Verify one copper bar appears across both screens.
+5. Test a bridge and filtered junction in separate sheds. Disconnect the builder, rejoin, sleep and reload. Check that settings and contents agree on both machines. Repeat with a remote farmhand and check manual machine interactions under latency.
 
 ## Gameplay checks
 

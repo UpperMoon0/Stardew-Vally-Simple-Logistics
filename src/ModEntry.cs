@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
 using Placed = StardewValley.Object;
 
@@ -16,9 +17,12 @@ public sealed class ModEntry : Mod
 
     private const string RulesKey = "NsTut.Automation/Rules";
     private const string PortsKey = "NsTut.Automation/Ports";
-    private static readonly ConditionalWeakTable<GameLocation, Layout> Layouts = new();
+    private const string RevisionKey = "NsTut.Automation/Revision";
+    private const string Edit = "Edit/1", Conflict = "Conflict/1", Flow = "Flow/1";
+    private static readonly PerScreen<ConditionalWeakTable<GameLocation, Layout>> Views = new(() => new());
+    private static ConditionalWeakTable<GameLocation, Layout> Layouts => Views.Value;
 
-    private static readonly HashSet<GameLocation> Active = new();
+    private readonly HashSet<GameLocation> Active = new();
     private TransferClock clock = null!;
     private bool reindex;
 
@@ -50,20 +54,35 @@ public sealed class ModEntry : Mod
         };
         helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
-            Active.Clear();
             Layouts.Clear();
+            if (!Context.IsMainPlayer) return;
+            Active.Clear();
             clock.Due(0, false);
         };
-        helper.Events.GameLoop.DayStarted += (_, _) => reindex = true;
-        helper.Events.World.LocationListChanged += (_, _) => reindex = true;
-        helper.Events.World.BuildingListChanged += (_, _) => reindex = true;
+        helper.Events.GameLoop.DayStarted += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.World.LocationListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.World.BuildingListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.Multiplayer.ModMessageReceived += Receive;
+        helper.Events.Player.Warped += (_, e) =>
+        {
+            if (e.IsLocalPlayer && !Context.IsMainPlayer) Layouts.Clear();
+        };
         helper.Events.World.ChestInventoryChanged += (_, e) =>
         {
             if (Layouts.TryGetValue(e.Location, out var layout)) layout.Map?.Wake(e.Chest.TileLocation);
         };
         helper.Events.World.ObjectListChanged += (_, e) =>
         {
-            if (!Context.IsWorldReady || Context.IsMultiplayer) return;
+            if (!Context.IsWorldReady) return;
+            if (!Context.IsMainPlayer)
+            {
+                if (Layouts.TryGetValue(e.Location, out var view)
+                    && e.Added.Concat(e.Removed).Any(p => IsPipe(p.Value) || Production.Endpoint(p.Value)))
+                    view.Reset();
+                return;
+            }
+            foreach (var pair in e.Added)
+                if (IsPipe(pair.Value)) Stamp(pair.Value);
             bool relevant = false;
             foreach (var pair in e.Added.Concat(e.Removed))
             {
@@ -90,8 +109,9 @@ public sealed class ModEntry : Mod
         harmony.Patch(menuDraw, prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawIcon)));
         helper.Events.GameLoop.SaveLoaded += (_, _) =>
         {
-            reindex = true;
-            if (!Context.IsMultiplayer && !Game1.player.craftingRecipes.ContainsKey(PipeAssets.Id))
+            Layouts.Clear();
+            if (Context.IsMainPlayer) reindex = true;
+            if (!Game1.player.craftingRecipes.ContainsKey(PipeAssets.Id))
                 Game1.player.craftingRecipes.Add(PipeAssets.Id, 0);
         };
         helper.Events.Input.ButtonPressed += Configure;
@@ -135,11 +155,23 @@ public sealed class ModEntry : Mod
     // Only replace placed pipes. Vanilla still handles placement previews.
     private static bool DrawPipe(Placed __instance, SpriteBatch __0, int __1, int __2, float __3)
     {
-        if (__instance.ItemId != PipeAssets.Id || Context.IsMultiplayer || __instance.Location is not { } location)
+        if (__instance.ItemId != PipeAssets.Id || __instance.Location is not { } location)
             return true;
 
         var tile = new Vector2(__1, __2);
         var layout = Layouts.GetOrCreateValue(location);
+        // Mod data replicates independently of object list events. Compare
+        // the actual received modes, not the arrival time of a mod message.
+        if (!Context.IsMainPlayer)
+        {
+            __instance.modData.TryGetValue(PortsKey, out var modes);
+            if (layout.RemoteModes == null || !layout.RemoteModes.TryGetValue(tile, out var cached) || cached != modes)
+            {
+                layout.Map = null;
+                layout.RemoteModes = location.Objects.Pairs.Where(p => IsPipe(p.Value))
+                    .ToDictionary(p => p.Key, p => p.Value.modData.TryGetValue(PortsKey, out var value) ? value : null);
+            }
+        }
         var map = layout.Map ??= Scan(location);
         if (!map.Visible.TryGetValue(tile, out var visible)) return true;
         sheet ??= Game1.content.Load<Texture2D>(PipeAssets.Texture);
@@ -181,33 +213,134 @@ public sealed class ModEntry : Mod
         return false;
     }
 
+    private static void Stamp(Placed obj) => obj.modData[RevisionKey] = Guid.NewGuid().ToString("N");
+
+    private bool Apply(GameLocation location, PipeEdit edit)
+    {
+        if (!location.Objects.TryGetValue(new Vector2(edit.X, edit.Y), out var obj) || !IsPipe(obj)
+            || !obj.modData.TryGetValue(RevisionKey, out var revision)
+            || !edit.TryApply(location.NameOrUniqueName, revision, out var ports)) return false;
+
+        obj.modData[RulesKey] = ports.Rules.Encode();
+        obj.modData[PortsKey] = ports.Encode();
+        Stamp(obj);
+        Layouts.GetOrCreateValue(location).Reset();
+        Active.Add(location);
+        return true;
+    }
+
+    private static void Changed() =>
+        Game1.showRedMessage("This pipe changed. Reopen it to edit the latest settings.");
+
+    private bool Compatible(long playerId) =>
+        Helper.Multiplayer.GetConnectedPlayer(playerId)?.GetMod(ModManifest.UniqueID)
+            ?.Version.ToString() == ModManifest.Version.ToString();
+
     private void Configure(object? sender, ButtonPressedEventArgs e)
     {
-        if (e.Button != SButton.MouseRight
-            || !Context.IsPlayerFree || Context.IsMultiplayer)
-            return;
-        if (!Game1.currentLocation.Objects.TryGetValue(e.Cursor.GrabTile, out var obj) || !IsPipe(obj))
-            return;
-
+        if (e.Button != SButton.MouseRight || !Context.IsPlayerFree) return;
+        var location = Game1.currentLocation;
+        var tile = e.Cursor.GrabTile;
+        if (!location.Objects.TryGetValue(tile, out var obj) || !IsPipe(obj)) return;
         Helper.Input.Suppress(e.Button);
-        Game1.activeClickableMenu = PipeEditor.Create(Game1.currentLocation, e.Cursor.GrabTile, Settings(obj), pipe =>
+        if (!Context.IsMainPlayer && !Compatible(Game1.MasterPlayer.UniqueMultiplayerID))
         {
-            obj.modData[RulesKey] = pipe.Rules.Encode();
-            obj.modData[PortsKey] = pipe.Encode();
-            Layouts.GetOrCreateValue(Game1.currentLocation).Reset();
+            Game1.showRedMessage("The host needs the same version of Simple Logistics.");
+            return;
+        }
+        if (!obj.modData.TryGetValue(RevisionKey, out var revision))
+        {
+            Game1.showRedMessage("Waiting for this pipe to sync. Try again shortly.");
+            return;
+        }
+        Game1.activeClickableMenu = PipeEditor.Create(location, tile, Settings(obj), pipe =>
+        {
+            var edit = new PipeEdit {
+                Location = location.NameOrUniqueName, X = (int)tile.X, Y = (int)tile.Y,
+                Revision = revision, Modes = pipe.Encode(), Rules = pipe.Rules.Encode()
+            };
+            if (Game1.currentLocation != location) Changed();
+            else if (!Context.IsMainPlayer)
+                Send(edit, Edit, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
+            else if (!Apply(location, edit)) Changed();
         });
+    }
+
+    private void Send<T>(T value, string type, long[] players) =>
+        Helper.Multiplayer.SendMessage(value, type, new[] { ModManifest.UniqueID }, players);
+
+    private void Receive(object? sender, ModMessageReceivedEventArgs e)
+    {
+        if (!Context.IsWorldReady || e.FromModID != ModManifest.UniqueID) return;
+        if (Context.IsMainPlayer)
+        {
+            if (e.Type != Edit) return;
+            var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID);
+            if (farmer?.currentLocation is not { } location) return;
+            if (!Compatible(e.FromPlayerID)
+                || e.ReadAs<PipeEdit>() is not { } edit || !Apply(location, edit))
+                Send(true, Conflict, new[] { e.FromPlayerID });
+            return;
+        }
+        if (e.FromPlayerID != Game1.MasterPlayer.UniqueMultiplayerID) return;
+        if (e.Type == Conflict) Changed();
+        if (e.Type == Flow)
+        {
+            var location = Game1.currentLocation;
+            e.ReadAs<PulseBatch>()?.Play(location.NameOrUniqueName, Layouts.GetOrCreateValue(location).Animate);
+        }
+    }
+
+    private void RunLocation(GameLocation location, Layout layout, Network map, long now)
+    {
+        bool local = location == Game1.currentLocation;
+        List<long>? viewers = null;
+        if (Context.IsMultiplayer)
+            foreach (var farmer in location.farmers)
+                if (farmer != Game1.player && Helper.Multiplayer.GetConnectedPlayer(farmer.UniqueMultiplayerID)
+                        ?.GetMod(ModManifest.UniqueID) != null)
+                    (viewers ??= new()).Add(farmer.UniqueMultiplayerID);
+        if (viewers == null)
+        {
+            map.Run(layout.Rotation, local ? layout.Animate : null, now, clock.Interval);
+            return;
+        }
+        PulseBatch? batch = null;
+        map.Run(layout.Rotation, path =>
+        {
+            if (local) layout.Animate(path);
+            (batch ??= new PulseBatch { Location = location.NameOrUniqueName }).Add(path);
+        }, now, clock.Interval);
+        if (batch?.Paths.Count > 0)
+        {
+            // A peer can leave after a transfer. Losing a cosmetic update
+            // must never interrupt automation in other locations.
+            try { Send(batch, Flow, viewers.ToArray()); }
+            catch (Exception error) { Monitor.LogOnce($"Could not send pipe animation: {error}", LogLevel.Warn); }
+        }
     }
 
     private void Tick(object? sender, UpdateTickedEventArgs e)
     {
-        if (!Context.IsWorldReady || Context.IsMultiplayer || !Context.IsMainPlayer) return;
+        if (!Context.IsWorldReady) return;
+        long now = Environment.TickCount64;
+        if (Layouts.TryGetValue(Game1.currentLocation, out var current)) current.Advance(now);
+        if (!Context.IsMainPlayer) return;
         if (reindex)
         {
             reindex = false;
             Active.Clear();
             Utility.ForEachLocation(location =>
             {
-                if (location.Objects.Pairs.Any(pair => IsPipe(pair.Value)))
+                bool found = false;
+                foreach (var pair in location.Objects.Pairs)
+                {
+                    if (!IsPipe(pair.Value)) continue;
+                    if (!pair.Value.modData.TryGetValue(RevisionKey, out var stamp) || !Guid.TryParseExact(stamp, "N", out _))
+                        Stamp(pair.Value);
+                    found = true;
+                }
+                if (found)
                 {
                     Active.Add(location);
                     Layouts.GetOrCreateValue(location).Reset();
@@ -216,8 +349,6 @@ public sealed class ModEntry : Mod
             });
         }
 
-        long now = Environment.TickCount64;
-        if (Layouts.TryGetValue(Game1.currentLocation, out var current)) current.Advance(now);
         if (!clock.Due(now, Active.Count > 0 && Game1.shouldTimePass())) return;
         foreach (var location in Active)
         {
@@ -228,7 +359,7 @@ public sealed class ModEntry : Mod
                 Active.Remove(location);
                 continue;
             }
-            map.Run(layout.Rotation, location == Game1.currentLocation ? layout.Animate : null, now, clock.Interval);
+            RunLocation(location, layout, map, now);
         }
     }
 }

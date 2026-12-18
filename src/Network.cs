@@ -279,7 +279,7 @@ internal sealed class Network
                 bool retry = group.Unreliable.Contains(target.Tile);
                 if (retry && group.Probe != target.Tile) continue;
                 if ((retry && group.HealthyFirst) != (pass == 1)) continue;
-                if (!ReferenceEquals(lookup(target.Tile), target.Item)) continue;
+                if (!ReferenceEquals(lookup(target.Tile), target.Item) || Production.Busy(target.Item)) continue;
                 try
                 {
                     if (!TryPair(routes, exits, pulse)) continue;

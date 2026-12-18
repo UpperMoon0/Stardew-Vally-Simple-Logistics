@@ -5,6 +5,7 @@ namespace NsTut.Automation;
 internal sealed class Layout
 {
     public Network? Map;
+    public Dictionary<Vector2, string?>? RemoteModes;
     public Network.Rotation Rotation { get; private set; } = new();
     public readonly Dictionary<Vector2, List<(Pipe Flow, float Progress)>> Pulses = new();
     private readonly List<(List<Network.Hop> Path, long Start)> journeys = new();
@@ -13,6 +14,7 @@ internal sealed class Layout
     public void Reset()
     {
         Map = null;
+        RemoteModes = null;
         Rotation = new();
         Pulses.Clear();
         journeys.Clear();
