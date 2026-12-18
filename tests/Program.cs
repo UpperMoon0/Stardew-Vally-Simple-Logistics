@@ -131,7 +131,7 @@ foreach (bool close in new[] { true, false })
     if (pipe) { adjacent[side] = "pipe"; pipeFaces.Add(side); }
     menu = new PipeMenu(configured, value => saved = value, adjacent, pipeSides:pipeFaces);
     SelectSide(side);
-    Click(close ? 625 : 445,170);
+    Click(close ? 655 : pipe ? 535 : 445,170);
     Click(385,390);
     if (Game1.keyboardDispatcher.Subscriber != null) throw new Exception("Hidden picker opened");
     Click(631,495);
@@ -139,6 +139,20 @@ foreach (bool close in new[] { true, false })
     if (saved != expected || !menu.Closed) throw new Exception("Context mode failed");
 }
 Check("all 16 pipe and empty-side controls hide filters",true);
+menu = new PipeMenu(new Ports().Set(Side.North,Port.Link), value => saved = value,
+    new() { [Side.North] = "pipe" }, pipeSides:new() { Side.North },
+    preview: _ => Ports.Shut.Set(Side.North, Port.Link));
+Click(415,170);
+Click(631,495);
+Check("forced pipe can return to Auto while still joined", saved?.North == Port.Auto);
+menu = new PipeMenu(default, value => saved = value, devices);
+SelectSide(Side.West);
+SetMode(Port.Pull);
+Click(380,390);
+Click(480,492);
+Check("picker cancel keeps editor open and releases keyboard", !menu.Closed && Game1.keyboardDispatcher.Subscriber == null);
+Click(631,495);
+Check("picker cancel preserves pending changes", saved?.West == Port.Pull);
 var legacy = new Ports(Port.Link,Port.Pull,Port.Auto,Port.Closed)
     { Rules = new Routing(default,new Rule(1,false,new[]{"(O)378"}),default,default) };
 menu = new PipeMenu(legacy, value => saved = value, new() { [Side.North] = "chest" });
@@ -232,6 +246,23 @@ input.Space++;
 Check("partial harvest pulses", Transfer(west, Neighbor));
 
 var sheet = PipeArt.Build();
+foreach (var side in Ports.Sides)
+{
+    var ports = Ports.Shut.Set(side,Port.Pull);
+    var grid = new[] { (Vector2.Zero, ports) };
+    var absent = new Network(grid, _ => null);
+    var present = new Network(grid, _ => input);
+    int missing = absent.MissingPulls[Vector2.Zero];
+    if (missing != Ports.Bit(side) || present.MissingPulls.Count != 0
+        || PipeArt.Marker(side, Port.Closed, missing, false) != PipeArt.Arrow(side, Port.Closed)
+        || PipeArt.Marker(side, Port.Pull, 0, false) != PipeArt.Arrow(side, Port.Pull)
+        || PipeArt.Marker(side, Port.Auto, 0, false) != null
+        || PipeArt.Marker(side, Port.Auto, 0, true) != PipeArt.Arrow(side, Port.Auto)
+        || PipeArt.Marker(side, Port.Link, 0, true) != null
+        || PipeArt.Marker(side, Port.Closed, 0, true) != null)
+        throw new Exception($"Incorrect marker on {side}");
+}
+Check("pull arrows persist, missing inputs flagged, receive only on hover", true);
 var icon = PipeArt.MenuIcon;
 var opaque = (from y in Enumerable.Range(0, icon.Height)
               from x in Enumerable.Range(0, icon.Width)
@@ -270,14 +301,22 @@ foreach (Side send in Ports.Sides)
     var (ix, iy) = Pipe.Offset(pull);
     var (ox, oy) = Pipe.Offset(send);
     bool straight = ix == -ox && iy == -oy;
-    var hover = PipeArt.Arrow(pull, Port.Pull);
+    var intake = PipeArt.Arrow(pull, Port.Pull);
     var arrow = PipeArt.Arrow(send, Port.Auto);
-    bool hasIn = false, hasOut = false;
+    int engraving = 0;
+    bool hasOut = false;
     for (int y = 0; y < 16; y++)
     for (int x = 0; x < 16; x++)
     {
-        var ink = sheet[(hover.Y + y) * PipeArt.Width + hover.X + x];
-        hasIn |= ink == new Microsoft.Xna.Framework.Color(113, 249, 203);
+        var ink = sheet[(intake.Y + y) * PipeArt.Width + intake.X + x];
+        if (ink == new Microsoft.Xna.Framework.Color(91, 42, 39))
+        {
+            double inward = 8 - (x - 7.5) * ix - (y - 7.5) * iy;
+            double across = Math.Abs(ix == 0 ? x - 7.5 : y - 7.5);
+            if (across > 1.5 || inward + across != 3)
+                throw new Exception($"Pull chevron points the wrong way on {pull}");
+            engraving++;
+        }
         hasOut |= sheet[(arrow.Y + y) * PipeArt.Width + arrow.X + x] == new Microsoft.Xna.Framework.Color(255, 222, 117);
         if (straight)
         {
@@ -286,7 +325,7 @@ foreach (Side send in Ports.Sides)
                 throw new Exception("Straight pipe has a seam");
         }
     }
-    if (!hasIn || !hasOut) throw new Exception($"Missing hover arrows on {route}");
+    if (engraving != 4 || !hasOut) throw new Exception($"Missing port markers on {route}");
     double last = -20;
     for (int i = 0; i < 15; i++)
     {

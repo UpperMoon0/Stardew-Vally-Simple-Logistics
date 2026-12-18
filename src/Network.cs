@@ -15,12 +15,13 @@ internal sealed class Network
         public readonly List<End> Inputs = new(), Outputs = new();
     }
 
-    private sealed record Tier(int Priority, End[] Entries);
+    private sealed record Tier(int Priority, End[][] Entries);
     private static Tier[] Tiers(End[] ends) => ends.GroupBy(e => e.Rule.Priority)
-        .OrderByDescending(g => g.Key).Select(g => new Tier(g.Key, g.ToArray())).ToArray();
+        .OrderByDescending(g => g.Key).Select(g => new Tier(g.Key, g.GroupBy(e => e.Tile).Select(t => t.ToArray()).ToArray())).ToArray();
 
     private sealed record Group(Tier[] Sources, Tier[] Targets, Lane Key)
     {
+        public readonly HashSet<Vector2> Served = new();
         public int Misses;
         public long RetryAt;
     }
@@ -31,6 +32,7 @@ internal sealed class Network
     private int cachedHops;
     private readonly Func<Vector2, Placed?> lookup;
     private readonly Dictionary<Lane, Node> nodes = new();
+    internal readonly Dictionary<Vector2, int> MissingPulls = new();
     internal readonly Dictionary<Vector2, Ports> Visible = new();
 
     public static Vector2 Next(Vector2 tile, Side side)
@@ -79,7 +81,12 @@ internal sealed class Network
             var visible = Ports.Shut with { Bridge = cell.Bridge };
             foreach (var side in Ports.Sides)
             {
-                if (!Has(tile, side)) continue;
+                if (!Has(tile, side))
+                {
+                    if (cell[side] == Port.Pull)
+                        MissingPulls[tile] = MissingPulls.GetValueOrDefault(tile) | Ports.Bit(side);
+                    continue;
+                }
                 var next = Next(tile, side);
                 var lane = Channel(tile, cell, side);
                 var mode = cell[side];
@@ -129,15 +136,11 @@ internal sealed class Network
             var sources = Ordered(inputs);
             var pulling = sources.Select(s => s.Tile).ToHashSet();
             // A chest cannot feed itself through a loop. Machines may be fed and emptied.
-            // A second plain connection must not bypass rules on the same inventory.
-            var configured = outputs.Where(t => t.Rule.HasFilter || t.Rule.Priority != 0)
-                .Select(t => t.Tile).ToHashSet();
-            var targets = Ordered(outputs.Where(t => (!configured.Contains(t.Tile) || t.Rule.HasFilter || t.Rule.Priority != 0)
-                && (t.Item is not Chest || !pulling.Contains(t.Tile))));
+            var targets = Ordered(outputs.Where(t => t.Item is not Chest || !pulling.Contains(t.Tile)));
             if (targets.Length == 0) continue;
             var group = new Group(Tiers(sources), Tiers(targets), sources[0].Lane);
             groups.Add(group);
-            foreach (var endpoint in sources.Concat(targets))
+            foreach (var endpoint in sources.Concat(targets).DistinctBy(e => e.Tile))
             {
                 if (!watchers.TryGetValue(endpoint.Tile, out var list))
                     watchers[endpoint.Tile] = list = new();
@@ -161,21 +164,25 @@ internal sealed class Network
         foreach (var group in groups)
         {
             if (now < group.RetryAt) continue;
-            bool moved = false;
+            group.Served.Clear();
             foreach (var tier in group.Sources)
             {
                 var sources = tier.Entries;
                 var key = (group.Key, tier.Priority);
                 int first = rotation.First.GetValueOrDefault(key) % sources.Length;
-                rotation.First[key] = (first + 1) % sources.Length;
                 for (int i = 0; i < sources.Length; i++)
                 {
-                    var source = sources[(i + first) % sources.Length];
-                    if (!ReferenceEquals(lookup(source.Tile), source.Item) || !Production.CanSupply(source.Item)) continue;
-                    if (Dispatch(group, source, rotation, pulse)) moved = true;
+                    int index = (first + i) % sources.Length;
+                    var routes = sources[index];
+                    var source = routes[0];
+                    if (group.Served.Contains(source.Tile) || !ReferenceEquals(lookup(source.Tile), source.Item)
+                        || !Production.CanSupply(source.Item)) continue;
+                    if (!Dispatch(group, routes, rotation, pulse)) continue;
+                    group.Served.Add(source.Tile);
+                    rotation.First[key] = (index + 1) % sources.Length;
                 }
             }
-            if (moved)
+            if (group.Served.Count != 0)
             {
                 group.Misses = 0;
                 group.RetryAt = 0;
@@ -188,7 +195,7 @@ internal sealed class Network
         }
     }
 
-    private bool Dispatch(Group group, End source, Rotation rotation, Action<List<Hop>>? pulse)
+    private bool Dispatch(Group group, End[] routes, Rotation rotation, Action<List<Hop>>? pulse)
     {
         foreach (var tier in group.Targets)
         {
@@ -198,19 +205,29 @@ internal sealed class Network
             for (int i = 0; i < targets.Length; i++)
             {
                 int index = (first + i) % targets.Length;
-                var target = targets[index];
-                if (!ReferenceEquals(lookup(target.Tile), target.Item)) continue;
-                if (!Production.TryMove(source.Item, target.Item, source.Rule, target.Rule)) continue;
-                rotation.Destination[key] = (index + 1) % targets.Length;
-                pulse?.Invoke(Path(source, target));
-                return true;
+                var exits = targets[index];
+                if (!ReferenceEquals(lookup(exits[0].Tile), exits[0].Item)) continue;
+                foreach (var source in routes)
+                foreach (var target in exits)
+                {
+                    if (!Production.TryMove(source.Item, target.Item, source.Rule, target.Rule)) continue;
+                    rotation.Destination[key] = (index + 1) % targets.Length;
+                    pulse?.Invoke(Path(source, target));
+                    return true;
+                }
             }
         }
         return false;
     }
 
-    private static End[] Ordered(IEnumerable<End> ends) => ends.OrderByDescending(e => e.Rule.Priority).ThenBy(e => e.Tile.Y).ThenBy(e => e.Tile.X)
-        .ThenBy(e => e.Lane.Tile.Y).ThenBy(e => e.Lane.Tile.X).DistinctBy(e => e.Tile).ToArray();
+    // Keep all filtered alternatives. A priority-only side cannot bypass a filter.
+    // With no filters, explicit priorities override Normal, then High wins over Low.
+    private static End[] Ordered(IEnumerable<End> ends) => ends
+        .OrderByDescending(e => e.Rule.Priority).ThenBy(e => e.Tile.Y).ThenBy(e => e.Tile.X)
+        .ThenBy(e => e.Lane.Tile.Y).ThenBy(e => e.Lane.Tile.X)
+        .GroupBy(e => e.Tile).SelectMany(g => g.Any(e => e.Rule.HasFilter)
+            ? g.Where(e => e.Rule.HasFilter)
+            : g.OrderByDescending(e => e.Rule.Priority != 0).Take(1)).ToArray();
 
     internal sealed class Rotation
     {

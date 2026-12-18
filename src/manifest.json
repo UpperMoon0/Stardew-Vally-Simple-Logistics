@@ -1,7 +1,7 @@
 {
   "Name": "NsTut Automation",
   "Author": "NsTut",
-  "Version": "0.7.1",
+  "Version": "0.7.4",
   "Description": "Craft configurable transfer pipes for storage and production.",
   "UniqueID": "NsTut.Automation",
   "EntryDll": "NsTut.Automation.dll",

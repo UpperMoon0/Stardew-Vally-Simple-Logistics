@@ -90,6 +90,7 @@ internal static class Production
         source.heldObject.Value = remainder;
         if (remainder is null)
         {
+            if (source is WoodChipper chipper) chipper.depositedItem.Value = null;
             source.readyForHarvest.Value = false;
             source.showNextIndex.Value = false;
             source.ResetParentSheetIndex();

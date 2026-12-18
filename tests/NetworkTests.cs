@@ -193,10 +193,53 @@ internal static class NetworkTests
         b.Space = 1;
         Run();
         check("high input wins last slot", a.Items.Count == 1 && c.Items.Count == 2);
-        var chipper = new Placed { QualifiedItemId = "(BC)211" };
+        Clear();
+        tiles[Vector2.Zero] = start.Set(Side.North, Port.Pull);
+        a = Box(-1,0,10);
+        c = Box(0,-1,10);
+        b = Box(1,0);
+        b.Space = 0;
+        var intermittent = new Network(tiles.Select(t => (t.Key,t.Value)), t => boxes.GetValueOrDefault(t));
+        for (int i = 0; i < 20; i++)
+        {
+            if (i % 2 == 0) b.Space++;
+            intermittent.Run(rotation,null);
+        }
+        check("failed checks preserve equal source turns", a.Items.Count == 5 && c.Items.Count == 5);
+
+        Clear();
+        var allowWood = new Rule(0,false,new[] { "(O)388" });
+        var allowStone = new Rule(0,false,new[] { "(O)390" });
+        tiles[Vector2.Zero] = start with { Rules = new Routing(allowWood,default,default,default) };
+        tiles[new(1,0)] = link;
+        tiles[new(1,-1)] = link.Set(Side.West,Port.Auto) with { Rules = new Routing(default,default,default,allowStone) };
+        a = Box(-1,0);
+        b = Box(0,-1);
+        a.Items.Add(new Item { QualifiedItemId = "(O)388", Stack = 1 });
+        a.Items.Add(new Item { QualifiedItemId = "(O)390", Stack = 1 });
+        Run();
+        Run();
+        check("both filtered routes to one chest work", b.Stored == 2 && a.Items.Count == 0);
+
+        tiles[new(1,-1)] = link.Set(Side.West,Port.Pull);
+        tiles[Vector2.Zero] = new Ports(Port.Pull,Port.Link,Port.Closed,Port.Auto)
+            { Rules = new Routing(allowWood with { Exclude = true },default,default,default) };
+        b.Items.Add(new Item { QualifiedItemId = "(O)388", Stack = 1 });
+        Run();
+        check("plain Pull cannot bypass blocked wood", a.Stored == 0);
+        tiles[new(1,-1)] = link.Set(Side.West,Port.Pull) with
+            { Rules = new Routing(default,default,default,allowWood with { Priority = 1 }) };
+        b.Items.Add(new Item { QualifiedItemId = "(O)390", Stack = 1 });
+        Run();
+        check("multiple Pull tiers share one transfer budget", a.Stored == 1 && a.Received == "(O)388");
+        Run();
+        check("lower Pull tier remains usable", a.Stored == 2 && a.Received == "(O)390");
+
+        var chipper = new WoodChipper { QualifiedItemId = "(BC)211" };
         var kiln = new Placed { QualifiedItemId = "(BC)114", Cost = 10 };
         var wood = new Placed { QualifiedItemId = "(O)388", Stack = 20 };
         chipper.heldObject.Value = wood;
+        chipper.depositedItem.Value = new Placed();
         chipper.readyForHarvest.Value = true;
         check("invalid machine input untouched", !Production.TryMove(chipper,kiln) && wood.Stack == 20);
         kiln.LoadSucceeds = true;
@@ -205,9 +248,9 @@ internal static class NetworkTests
         kiln.MinutesUntilReady = 0;
         check("handoff respects filter", !Production.TryMove(chipper,kiln,copper,default) && wood.Stack == 20);
         check("partial handoff leaves original stack ready", Production.TryMove(chipper,kiln) && wood.Stack == 10
-            && ReferenceEquals(wood,chipper.heldObject.Value) && chipper.readyForHarvest.Value);
+            && ReferenceEquals(wood,chipper.heldObject.Value) && chipper.readyForHarvest.Value && chipper.depositedItem.Value != null);
         check("final handoff resets source", Production.TryMove(chipper,kiln) && chipper.heldObject.Value == null
-            && !chipper.readyForHarvest.Value && chipper.Reset);
+            && !chipper.readyForHarvest.Value && chipper.Reset && chipper.depositedItem.Value == null);
         check("empty machine cannot duplicate", !Production.TryMove(chipper,kiln));
         Clear();
         tiles[new(0,0)] = start;

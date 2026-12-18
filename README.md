@@ -1,33 +1,44 @@
-# NsTut Automation 0.7.1
+# NsTut Automation 0.7.4
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
 ## Build a line
 
-Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. New pipes visually connect to adjacent pipes, supported chests and machines. Only Pull extracts items. With no Pull on a connected line, nothing moves. Right-click a pipe and click a neighbor in the diagram. Choose the mode on the right, repeat for any other sides and click **Save**. **Cancel** and **Esc** discard changes.
+Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. You can walk over pipes and bridges. New pipes visually connect to adjacent pipes, supported chests and machines. Only Pull extracts items. With no Pull on a connected line, nothing moves. Right-click a pipe and click a neighbor in the diagram. Choose the mode on the right, repeat for any other sides and click **Save**. In the main editor, **Cancel** and **Esc** discard changes. In the picker they return to the editor with your draft intact.
 
 | Neighbor | Available modes | Default behavior |
 | --- | --- | --- |
 | Chest or machine | Receive, Pull, Closed | Receive items. Pull extracts items or finished products. |
-| Another pipe | Connected, Closed | Join compatible pipes. Select Connected to join parallel lines deliberately. |
+| Another pipe | Auto, Connected, Closed | Auto follows the layout. Select Connected to join parallel lines deliberately. |
 | Empty tile | Auto-connect, Closed | Connect when a pipe, supported chest or machine is placed there. |
 
 Closed blocks the edge from either end. Filters and priority appear only for Receive and Pull on a chest or machine. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
 
-For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. Hover over an endpoint pipe for turquoise input and gold output arrows. A turquoise pulse follows a successful transfer.
+For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. A red collar with a pale X marks a Pull side with a missing or unsupported source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
 
-**Upgrading from 0.6.x** â€” Saved Send sides become Auto with the same filters and priority. Previously neutral Auto sides can now receive items from an existing Pull on their network. Set unwanted destinations to Closed. When multiple sides in one network touch the same destination, a filtered or prioritized connection takes precedence over an unconfigured one.
+**Upgrading from 0.6.x**
+
+Saved Send sides become Auto with the same filters and priority. Previously neutral Auto sides can now receive items from an existing Pull on their network. Set unwanted destinations to Closed.
 
 ## Filtering and priority
 
 Select a chest or machine on a **Pull** or **Receive** side in the diagram. The arrow points in the direction items travel. Rules belong to that side and stay saved if you switch its mode.
 
-1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Equal priorities take turns.
+1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Within a priority level, the next turn starts after the last successful inventory. A failed check keeps the same starting position.
 2. Choose **Allow** to pass only listed items or **Block** to reject listed items. Empty lists pass everything.
 3. Click **+** and start typing a name or item ID. Search includes the object catalog, even items you do not have. Press Enter to select the first match on the current page. Click X to clear the search and show samples from adjacent chests, machine outputs and your backpack. The picker copies the type without moving the item. Use Prev and Next to page, click a filled slot to replace its sample or right-click to remove it. You can list five types per side. Esc closes the picker first.
 4. Save the pipe. The Pull and Receive filters must both allow the primary item. Quality and flavor variants sharing a qualified item ID match together. A recipe can also consume required fuel from its source chest.
 
 For example, set a furnace's Receive side to High and allow copper ore. Set an overflow chest to Low. Keep coal with the ore and block coal on the overflow chest so it stays available for smelting. If the furnace cannot accept the recipe, another matching destination can receive the ore.
+
+### Multiple connections to one inventory
+
+Within each network these rules apply separately to Pull and Receive on the same chest or machine.
+
+- If any side has a nonempty filter, only filtered sides participate. Even a High unfiltered side cannot bypass a filter.
+- Each filtered side is an alternative. Wood-only and stone-only sides accept both materials between them. To ban an item, reject it on every participating side.
+- Without filters, High or Low overrides plain Normal sides. High wins if both High and Low are present.
+- Each inventory gets one turn per priority level regardless of side count. Each source gets at most one successful transfer per check across all priorities.
 
 ## Separate, cross or combine
 
@@ -55,6 +66,13 @@ Round-robin order rotates within each priority tier, skipping full chests, busy 
 Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines and casks. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
 
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
+
+## Troubleshooting
+
+- **Inactive port or red collar.** Pull needs a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
+- **Connected but idle.** Confirm at least one Pull has items or finished goods and a different destination has space. Hover to check Receive arrows. Inspect both ends of a Separate link for Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
+- **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest. Use a buffer chest if a direct handoff needs extra ingredients.
+- **Unexpected filtering.** Check both Pull and Receive lists for the primary item. Inspect every side touching the inventory for alternative rules. Close unwanted connections and check for another network sharing the chest.
 
 ## Build on Windows
 

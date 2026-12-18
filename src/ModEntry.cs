@@ -117,6 +117,8 @@ public sealed class ModEntry : Mod
         var draw = AccessTools.Method(typeof(Placed), nameof(Placed.draw),
             new[] { typeof(SpriteBatch), typeof(int), typeof(int), typeof(float) });
         var harmony = new Harmony(ModManifest.UniqueID);
+        harmony.Patch(AccessTools.Method(typeof(Placed), nameof(Placed.isPassable)),
+            postfix: new HarmonyMethod(typeof(ModEntry), nameof(WalkOverPipe)));
         harmony.Patch(draw,
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawPipe)));
         var menuDraw = AccessTools.Method(typeof(Placed), nameof(Placed.drawInMenu),
@@ -131,6 +133,13 @@ public sealed class ModEntry : Mod
         };
         helper.Events.Input.ButtonPressed += Configure;
         helper.Events.GameLoop.UpdateTicked += Tick;
+    }
+
+    // Preserve the object's tile, interaction bounds and tool handling.
+    private static void WalkOverPipe(Placed __instance, ref bool __result)
+    {
+        if (!__result && __instance.ItemId == PipeAssets.Id && IsPipe(__instance))
+            __result = true;
     }
 
     private static bool IsPipe(Placed obj) => obj.QualifiedItemId == "(BC)" + PipeAssets.Id;
@@ -172,15 +181,19 @@ public sealed class ModEntry : Mod
         if (!map.Visible.TryGetValue(tile, out var visible)) return true;
         sheet ??= Game1.content.Load<Texture2D>(PipeAssets.Texture);
         var position = Game1.GlobalToLocal(Game1.viewport, tile * 64);
-        float depth = Math.Max(0, ((__2 + 1) * 64 - 24) / 10000f) + __1 * 0.00001f;
+        // Ground layer, above flooring and below characters, including the markers.
+        float depth = (__2 * 64 + 4) / 20000f;
         bool hover = Context.IsPlayerFree && Game1.currentCursorTile == tile;
         var shape = PipeArt.Shape(visible);
         __0.Draw(sheet, position, shape, Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
-        if (hover)
-            foreach (Side side in Ports.Sides)
-                if (visible[side] is Port.Pull or Port.Auto)
-                    __0.Draw(sheet, position, PipeArt.Arrow(side, visible[side]), Color.White * __3,
-                        0f, Vector2.Zero, 4f, SpriteEffects.None, depth + .000001f);
+        map.MissingPulls.TryGetValue(tile, out int missing);
+        foreach (var side in Ports.Sides)
+        {
+            var marker = PipeArt.Marker(side, visible[side], missing, hover);
+            if (marker.HasValue)
+                __0.Draw(sheet, position, marker, Color.White * __3,
+                    0f, Vector2.Zero, 4f, SpriteEffects.None, depth + .000004f);
+        }
 
         if (layout.Pulses.TryGetValue(tile, out var pulses))
         {

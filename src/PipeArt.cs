@@ -16,7 +16,8 @@ internal static class PipeArt
         'c' => new Color(201, 85, 41),
         'b' => new Color(144, 57, 42),
         'd' => new Color(91, 42, 39),
-        'a' => new Color(113, 249, 203),
+        'r' => new Color(202, 58, 43),
+        't' => new Color(255, 139, 74),
         'o' => new Color(255, 222, 117),
         _ => Color.Transparent
     };
@@ -53,7 +54,7 @@ internal static class PipeArt
             sheet[(MenuIcon.Y + y) * Width + MenuIcon.X + x] = Ink(IconRows[y][x]);
         for (int mask = 0; mask < 16; mask++)
         {
-            var open = Ports.Sides.Where(side => (mask & Bit(side)) != 0).ToArray();
+            var open = Ports.Sides.Where(side => (mask & Ports.Bit(side)) != 0).ToArray();
             if (open.Length > 2)
                 PaintJoint(sheet, mask, false);
             else
@@ -61,30 +62,34 @@ internal static class PipeArt
             PaintJoint(sheet, mask, true);
         }
         foreach (Side side in Ports.Sides)
-        foreach (Port mode in new[] { Port.Pull, Port.Auto })
+        foreach (Port mode in new[] { Port.Pull, Port.Auto, Port.Closed })
         {
             var bounds = Arrow(side, mode);
             for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
                 sheet[(bounds.Y + y) * Width + bounds.X + x] =
-                    Ink(Mark(new Vector2(x - 7.5f, y - 7.5f), Direction(side), mode == Port.Pull, '.'));
+                    Ink(Mark(new Vector2(x - 7.5f, y - 7.5f), Direction(side), mode));
         }
         return sheet;
     }
 
+    public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)
+    {
+        if ((missing & Ports.Bit(side)) != 0) return Arrow(side, Port.Closed);
+        return mode == Port.Pull || (hover && mode == Port.Auto) ? Arrow(side, mode) : null;
+    }
+
     public static Rectangle Arrow(Side side, Port mode) =>
-        new(((int)side + (mode == Port.Pull ? 0 : 4)) * 16, 64, 16, 16);
+        new(((int)side + (mode == Port.Pull ? 0 : mode == Port.Auto ? 4 : 8)) * 16, 64, 16, 16);
 
     private static Rectangle Joint(int mask, bool bridge) =>
         new(mask * 16, bridge ? 48 : 32, 16, 16);
-
-    private static int Bit(Side side) => 1 << ((int)side - 1);
 
     public static Rectangle Shape(Ports visible)
     {
         int mask = 0;
         foreach (var side in Ports.Sides)
-            if (visible[side] != Port.Closed) mask |= Bit(side);
+            if (visible[side] != Port.Closed) mask |= Ports.Bit(side);
         return Joint(mask, visible.Bridge);
     }
 
@@ -211,14 +216,48 @@ internal static class PipeArt
         };
     }
 
-    private static char Mark(Vector2 pixel, Vector2 side, bool input, char copper)
+    // A brass ferrule with a recessed chevron. Rotate the engraving while
+    // keeping the metal highlight on the top or left of the tube.
+    private static readonly string[] Intake =
     {
-        if (side == Vector2.Zero) return copper;
+        ".##..",
+        "#yh#.",
+        "#hyy#",
+        "#dhy#",
+        "#ydh#",
+        "#ydy#",
+        "#dyg#",
+        "#ggc#",
+        "#cb#.",
+        ".##.."
+    };
+
+    private static readonly string[] Fault =
+    {
+        ".##..",
+        "#tt#.",
+        "#trr#",
+        "#hbh#",
+        "#bhb#",
+        "#bhb#",
+        "#yby#",
+        "#rbb#",
+        "#bd#.",
+        ".##.."
+    };
+
+    private static char Mark(Vector2 pixel, Vector2 side, Port mode)
+    {
         float depth = 8 - Vector2.Dot(pixel, side);
         float width = Math.Abs(side.X == 0 ? pixel.X : pixel.Y);
-        if (width >= 2) return copper;
-        float offset = depth - (input ? 3 - width : width + 1);
-        if (offset == 0) return input ? 'a' : 'o';
-        return Math.Abs(offset) == 1 ? 'd' : copper;
+        if (mode is Port.Pull or Port.Closed)
+        {
+            if (width >= 5 || depth >= 5) return '.';
+            int row = (int)((side.X == 0 ? pixel.X : pixel.Y) + 4.5f);
+            return (mode == Port.Pull ? Intake : Fault)[row][(int)depth];
+        }
+        if (width >= 2) return '.';
+        float delta = depth - width - 1;
+        return delta == 0 ? 'o' : Math.Abs(delta) == 1 ? 'd' : '.';
     }
 }

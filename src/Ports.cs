@@ -21,6 +21,8 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         _ => this
     };
 
+    public static int Bit(Side side) => 1 << ((int)side - 1);
+
     public static Side Opposite(Side side) => side switch
     {
         Side.North => Side.South, Side.East => Side.West,

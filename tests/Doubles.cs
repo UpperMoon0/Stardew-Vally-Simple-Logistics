@@ -48,6 +48,7 @@ namespace StardewValley.GameData.Machines
 
 namespace StardewValley.Objects
 {
+    internal class WoodChipper : Object { public Field<Object?> depositedItem = new(); }
     internal class Chest : Object
     {
         public int Space, Stored;

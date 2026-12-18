@@ -12,7 +12,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
     private static readonly Color Brown = new(92, 47, 32), Cream = new(255, 227, 171),
         Green = new(27, 100, 86), Teal = new(96, 241, 200), Gold = new(255, 210, 72);
     private static readonly Port[] InventoryModes = { Port.Auto, Port.Pull, Port.Closed };
-    private static readonly Port[] PipeModes = { Port.Link, Port.Closed };
+    private static readonly Port[] PipeModes = { Port.Auto, Port.Link, Port.Closed };
     private static readonly Port[] EmptyModes = { Port.Auto, Port.Closed };
     private Port[] Modes => pipeSides.Contains(selected) ? PipeModes
         : neighbors.ContainsKey(selected) ? InventoryModes : EmptyModes;
@@ -49,6 +49,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         Port.Closed => "Closed",
         Port.Pull => "Pull",
         Port.Link => "Connected",
+        Port.Auto when pipeSides.Contains(side) => "Auto",
         _ => neighbors.ContainsKey(side) ? "Receive" : "Auto-connect"
     };
 
@@ -56,7 +57,11 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
     {
         var stored = draft[side];
         if (stored == Port.Closed) return "Closed";
-        if (pipeSides.Contains(side)) return shape[side] == Port.Closed ? "Separate" : "Connected";
+        if (pipeSides.Contains(side))
+        {
+            if (stored == Port.Pull) return "Inactive";
+            return shape[side] == Port.Closed ? "Separate" : Caption(side, stored);
+        }
         if (stored == Port.Link || (stored == Port.Pull && !neighbors.ContainsKey(side))) return "Inactive";
         return Caption(side, stored);
     }
@@ -173,7 +178,12 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        if (Cancel.Contains(x,y)) { exitThisMenu(); return; }
+        if (Cancel.Contains(x,y))
+        {
+            if (slot >= 0) ClosePicker();
+            else exitThisMenu();
+            return;
+        }
         if (slot >= 0)
         {
             if (Save.Contains(x,y)) ClosePicker();
@@ -304,7 +314,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             var strip = new Rectangle(r.X+3,r.Y+52,76,27);
             bool receive = mode == Port.Auto && neighbors.ContainsKey(side) && !pipeSides.Contains(side);
             Fill(b,strip, mode == Port.Pull || receive ? Brown : active ? Green : new Color(238,184,116));
-            Label(b,strip,Status(side),mode == Port.Pull && shape[side] != Port.Closed ? Teal : receive ? Gold : active ? Color.White : Brown);
+            Label(b,strip,Status(side),mode == Port.Pull ? (shape[side] == Port.Pull ? Teal : Color.White) : receive ? Gold : active ? Color.White : Brown);
             if (receive || shape[side] == Port.Pull || mode == Port.Closed)
             {
                 var (dx,dy) = Pipe.Offset(side);
@@ -352,12 +362,13 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             foreach (var mode in Modes)
             {
                 var r = Mode(mode);
-                bool active = mode == Port.Link ? shape[selected] == Port.Link : mode == draft[selected];
+                bool active = mode == draft[selected];
                 Panel(b,r,active);
                 Glyph(b,new Point(r.Center.X,r.Y+22),mode,selected,active ? Color.White : Brown,mode == Port.Auto && Modes == InventoryModes);
                 Label(b,new Rectangle(r.X,r.Y+40,r.Width,30),Caption(selected,mode),active ? Color.White : Brown);
                 if (Over(r)) hint = mode switch
                 {
+                    Port.Auto when Modes == PipeModes => "Let the layout decide whether to join.",
                     Port.Auto => Modes == EmptyModes ? "Connect when a neighbor is placed." : "Receive only. Pull starts the flow.",
                     Port.Link => "Join this pipe to its neighbor.",
                     Port.Pull => "Take items from this side.",
@@ -397,6 +408,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                     "Closed" => "This side blocks all connections.",
                     "Separate" when draft[selected] == Port.Link => "Open the opposite side on the other pipe.",
                     "Separate" => "Choose Connected to join the lines.",
+                    "Auto" => "Joined automatically by the layout.",
                     "Connected" => "Items can move in either direction.",
                     "Inactive" => "The saved mode needs a different neighbor.",
                     _ => "Ready for a pipe, chest or machine."
