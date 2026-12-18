@@ -19,7 +19,7 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 
 ## Play together
 
-Everyone on the farm can build and edit the same networks. They keep running when the player who built them leaves. Transfers involving an open chest pause until it closes.
+Everyone on the farm can build and edit the same networks. They keep running when the player who built them leaves. Transfers involving an open chest pause until it closes. Farmhands can close a pipe connection to take over an automated machine by hand.
 
 ## Installation
 

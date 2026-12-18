@@ -6,6 +6,8 @@ internal sealed class Layout
 {
     public Network? Map;
     public long NextNotice;
+    public readonly MachineSync Machines = new();
+    public bool RefreshMachines = true;
     public List<(StardewValley.Object Pipe, string? Modes)>? RemoteModes;
     public Network.Rotation Rotation { get; private set; } = new();
     public readonly Dictionary<Vector2, List<(Pipe Flow, float Progress)>> Pulses = new();
@@ -15,6 +17,7 @@ internal sealed class Layout
     public void Reset()
     {
         Map = null;
+        RefreshMachines = true;
         RemoteModes = null;
         Rotation = new();
         Pulses.Clear();

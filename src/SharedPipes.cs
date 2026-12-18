@@ -78,3 +78,96 @@ internal sealed class PulseBatch
         }
     }
 }
+
+// A machine's active directions travel with its replicated inventory. A
+// farmhand closing a local pipe must wait for the host to release that side.
+internal sealed class MachineSync
+{
+    public const string Key = "NsTut.Automation/Machine";
+    public sealed class Request
+    {
+        public string Location { get; set; } = "";
+        public List<Entry> Entries { get; set; } = new();
+    }
+
+    public sealed class Entry
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Stamp { get; set; } = "";
+    }
+
+    public static bool Blocks(string? stamp, bool harvest) =>
+        stamp is { Length: 33 } && (stamp[0] == 'B' || stamp[0] == (harvest ? 'H' : 'L'));
+
+    private readonly Dictionary<Vector2, Entry> guards = new();
+    private readonly Dictionary<long, HashSet<string>> waiting = new();
+    private long retryAt;
+
+    public void Set(Vector2 tile, string? stamp)
+    {
+        if (guards.TryGetValue(tile, out var old))
+        {
+            if (old.Stamp == stamp) return;
+            foreach (var pending in waiting.Values) pending.Remove(old.Stamp);
+            guards.Remove(tile);
+        }
+        if (stamp == null) return;
+        guards[tile] = new Entry { X = (int)tile.X, Y = (int)tile.Y, Stamp = stamp };
+        foreach (var pending in waiting.Values) pending.Add(stamp);
+        retryAt = 0;
+    }
+
+    public void Prune(HashSet<Vector2> current)
+    {
+        foreach (var tile in guards.Keys)
+            if (!current.Contains(tile)) Set(tile, null);
+    }
+
+    public bool Pending(Vector2 tile)
+    {
+        if (!guards.TryGetValue(tile, out var entry)) return false;
+        foreach (var pending in waiting.Values)
+            if (pending.Contains(entry.Stamp)) return true;
+        return false;
+    }
+
+    public void Confirm(long player, string[] stamps)
+    {
+        if (waiting.TryGetValue(player, out var pending) && stamps is { Length: <= 128 })
+            pending.ExceptWith(stamps);
+    }
+
+    public void Update(string location, List<long>? viewers, long now, Action<long, Request> send)
+    {
+        if (viewers == null || guards.Count == 0)
+        {
+            waiting.Clear();
+            return;
+        }
+        foreach (var player in waiting.Keys)
+            if (!viewers.Contains(player)) waiting.Remove(player);
+        foreach (var player in viewers)
+            if (!waiting.ContainsKey(player))
+            {
+                waiting[player] = guards.Values.Select(e => e.Stamp).ToHashSet();
+                retryAt = 0;
+            }
+        if (now < retryAt) return;
+        retryAt = now + 500;
+        foreach (var (player, pending) in waiting)
+        {
+            if (pending.Count == 0) continue;
+            var request = new Request { Location = location };
+            foreach (var guard in guards.Values)
+            {
+                if (!pending.Contains(guard.Stamp)) continue;
+                request.Entries.Add(guard);
+                if (request.Entries.Count < 128) continue;
+                send(player, request);
+                request = new Request { Location = location };
+            }
+            if (request.Entries.Count != 0) send(player, request);
+        }
+    }
+}

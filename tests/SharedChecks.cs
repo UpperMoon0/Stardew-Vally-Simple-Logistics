@@ -68,6 +68,45 @@ internal static class SharedChecks
         check("incomplete and disconnected lines allow manual use",
             !Line(default).Automates(machineTile, false)
             && !Line(new Ports { East = Port.Pull, West = Port.Closed }).Automates(machineTile, true));
+        var sync = new MachineSync();
+        var harvestStamp = "H" + Guid.NewGuid().ToString("N");
+        var loadStamp = "L" + Guid.NewGuid().ToString("N");
+        sync.Set(machineTile, harvestStamp);
+        int requests = 0;
+        void Request(long id, MachineSync.Request request)
+        {
+            if (request.Location == "Farm" && request.Entries.Count == 1) requests++;
+        }
+        sync.Update("Farm", new() { 10, 11 }, 0, Request);
+        check("newly connected machine waits for both farmhands", sync.Pending(machineTile)
+            && requests == 2 && !sync.Pending(Vector2.Zero));
+        drain.PendingMachine = sync.Pending;
+        drain.Run(new Network.Rotation(), null);
+        check("unconfirmed machine cannot be harvested", kiln.readyForHarvest.Value && a.Stored == 0);
+        sync.Confirm(10, new[] { harvestStamp });
+        sync.Update("Farm", new() { 10, 11 }, 500, Request);
+        check("retry only the missing farmhand", sync.Pending(machineTile) && requests == 3);
+        sync.Update("Farm", new() { 10 }, 501, Request);
+        check("leaving the location releases a pending transfer", !sync.Pending(machineTile));
+        sync.Set(machineTile, loadStamp);
+        sync.Confirm(10, new[] { harvestStamp });
+        check("previous role receipt cannot enable new direction", sync.Pending(machineTile));
+        feed.PendingMachine = sync.Pending;
+        kiln.readyForHarvest.Value = false;
+        var savedProduct = kiln.heldObject.Value;
+        kiln.heldObject.Value = null;
+        feed.Run(new Network.Rotation(), null);
+        check("unconfirmed machine cannot consume ingredients", kiln.Loads == 0 && a.Items[0].Stack == 3);
+        kiln.readyForHarvest.Value = true;
+        kiln.heldObject.Value = savedProduct;
+        sync.Confirm(10, new[] { loadStamp });
+        check("current role receipt releases input", !sync.Pending(machineTile));
+        check("host stamp protects stale replica after local disconnection",
+            MachineSync.Blocks(harvestStamp, true) && !MachineSync.Blocks(harvestStamp, false)
+            && MachineSync.Blocks(loadStamp, false) && !MachineSync.Blocks(null, true));
+        sync.Set(machineTile, harvestStamp);
+        sync.Prune(new());
+        check("removed machine leaves no pending guard", !sync.Pending(machineTile));
         var product = kiln.heldObject.Value;
         var stock = new Chest { QualifiedItemId = "(BC)130", Space = 1 };
         check("harvest is staged before moving between network parents",

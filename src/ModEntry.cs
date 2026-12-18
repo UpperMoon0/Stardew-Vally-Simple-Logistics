@@ -19,6 +19,7 @@ public sealed class ModEntry : Mod
     private const string RulesKey = "NsTut.Automation/Rules";
     private const string PortsKey = "NsTut.Automation/Ports";
     private const string RevisionKey = "NsTut.Automation/Revision";
+    private const string Guard = "Guard/1", Ready = "Ready/1";
     private const string Edit = "Edit/1", Conflict = "Conflict/1", Flow = "Flow/1";
     private static readonly PerScreen<ConditionalWeakTable<GameLocation, Layout>> Views = new(() => new());
     private static ConditionalWeakTable<GameLocation, Layout> Layouts => Views.Value;
@@ -83,7 +84,11 @@ public sealed class ModEntry : Mod
                 return;
             }
             foreach (var pair in e.Added)
+            {
                 if (IsPipe(pair.Value)) Stamp(pair.Value);
+                // A moved machine must not inherit its old location's guard.
+                else if (Production.Machine(pair.Value)) pair.Value.modData.Remove(MachineSync.Key);
+            }
             bool relevant = false;
             foreach (var pair in e.Added.Concat(e.Removed))
             {
@@ -150,7 +155,8 @@ public sealed class ModEntry : Mod
         var view = Layouts.GetOrCreateValue(location);
         RefreshView(view);
         var map = view.Map ??= ScanView(location, view);
-        if (!map.Automates(machine.TileLocation, harvest)) return true;
+        machine.modData.TryGetValue(MachineSync.Key, out var stamp);
+        if (!MachineSync.Blocks(stamp, harvest) && !map.Automates(machine.TileLocation, harvest)) return true;
         long now = Environment.TickCount64;
         if (now >= view.NextNotice)
         {
@@ -330,21 +336,70 @@ public sealed class ModEntry : Mod
         if (!Context.IsWorldReady || e.FromModID != ModManifest.UniqueID) return;
         if (Context.IsMainPlayer)
         {
-            if (e.Type != Edit) return;
+            if (e.Type != Edit && e.Type != Ready) return;
             var farmer = Game1.getOnlineFarmers().FirstOrDefault(f => f.UniqueMultiplayerID == e.FromPlayerID);
             if (farmer?.currentLocation is not { } location) return;
+            if (e.Type == Ready)
+            {
+                if (Layouts.TryGetValue(location, out var layout))
+                    layout.Machines.Confirm(e.FromPlayerID, e.ReadAs<string[]>());
+                return;
+            }
             if (!Compatible(e.FromPlayerID)
                 || e.ReadAs<PipeEdit>() is not { } edit || !Apply(location, edit))
                 Send(true, Conflict, new[] { e.FromPlayerID });
             return;
         }
         if (e.FromPlayerID != Game1.MasterPlayer.UniqueMultiplayerID) return;
+        if (e.Type == Guard)
+        {
+            var request = e.ReadAs<MachineSync.Request>();
+            var room = Game1.currentLocation;
+            if (request?.Location != room.NameOrUniqueName || request.Entries is not { Count: <= 128 }) return;
+            var confirmed = new List<string>();
+            foreach (var entry in request.Entries)
+                if (room.Objects.TryGetValue(new Vector2(entry.X, entry.Y), out var machine)
+                    && machine.modData.TryGetValue(MachineSync.Key, out var stamp) && stamp == entry.Stamp)
+                    confirmed.Add(stamp);
+            if (confirmed.Count > 0) Send(confirmed.ToArray(), Ready, new[] { e.FromPlayerID });
+            return;
+        }
         if (e.Type == Conflict) Changed();
         if (e.Type == Flow)
         {
             var location = Game1.currentLocation;
             e.ReadAs<PulseBatch>()?.Play(location.NameOrUniqueName, Layouts.GetOrCreateValue(location).Animate);
         }
+    }
+
+    private static void SyncMachines(GameLocation location, Layout layout, Network map)
+    {
+        var current = new HashSet<Vector2>();
+        foreach (var (tile, machine) in location.Objects.Pairs)
+        {
+            if (!Production.Machine(machine)) continue;
+            var load = map.Automates(tile, false);
+            var harvest = map.Automates(tile, true);
+            if (!load && !harvest)
+            {
+                machine.modData.Remove(MachineSync.Key);
+                continue;
+            }
+            current.Add(tile);
+            char role = load ? harvest ? 'B' : 'L' : 'H';
+            if (!machine.modData.TryGetValue(MachineSync.Key, out var stamp) || stamp.Length != 33 || stamp[0] != role)
+                machine.modData[MachineSync.Key] = stamp = role + Guid.NewGuid().ToString("N");
+            layout.Machines.Set(tile, stamp);
+        }
+        layout.Machines.Prune(current);
+        map.PendingMachine = current.Count == 0 ? null : layout.Machines.Pending;
+        layout.RefreshMachines = false;
+    }
+
+    private void RequestGuard(long player, MachineSync.Request request)
+    {
+        try { Send(request, Guard, new[] { player }); }
+        catch (Exception error) { Monitor.LogOnce($"Will retry machine sync: {error}", LogLevel.Warn); }
     }
 
     private void RunLocation(GameLocation location, Layout layout, Network map, long now)
@@ -356,6 +411,7 @@ public sealed class ModEntry : Mod
                 if (farmer != Game1.player && Helper.Multiplayer.GetConnectedPlayer(farmer.UniqueMultiplayerID)
                         ?.GetMod(ModManifest.UniqueID) != null)
                     (viewers ??= new()).Add(farmer.UniqueMultiplayerID);
+        layout.Machines.Update(location.NameOrUniqueName, viewers, now, RequestGuard);
         if (viewers == null)
         {
             map.Run(layout.Rotation, local ? layout.Animate : null, now, clock.Interval);
@@ -395,7 +451,11 @@ public sealed class ModEntry : Mod
                 bool found = false;
                 foreach (var pair in location.Objects.Pairs)
                 {
-                    if (!IsPipe(pair.Value)) continue;
+                    if (!IsPipe(pair.Value))
+                    {
+                        if (pair.Value.modData.ContainsKey(MachineSync.Key)) found = true;
+                        continue;
+                    }
                     if (!pair.Value.modData.TryGetValue(RevisionKey, out var stamp) || !Guid.TryParseExact(stamp, "N", out _))
                         Stamp(pair.Value);
                     found = true;
@@ -414,6 +474,7 @@ public sealed class ModEntry : Mod
         {
             var layout = Layouts.GetOrCreateValue(location);
             var map = layout.Map ??= Scan(location);
+            if (layout.RefreshMachines) SyncMachines(location, layout, map);
             if (map.Visible.Count == 0)
             {
                 Active.Remove(location);

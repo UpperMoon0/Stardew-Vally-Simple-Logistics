@@ -79,6 +79,8 @@ internal sealed class Network
     internal readonly Dictionary<Vector2, Ports> Visible = new();
     private readonly HashSet<Vector2> loading = new(), collecting = new();
 
+    internal Func<Vector2, bool>? PendingMachine { get; set; }
+
     internal bool Automates(Vector2 tile, bool harvest) =>
         (harvest ? collecting : loading).Contains(tile);
 
@@ -241,6 +243,7 @@ internal sealed class Network
                     try
                     {
                         moved = !group.Served.Contains(source.Tile) && !group.Faulted.Contains(source.Tile)
+                            && PendingMachine?.Invoke(source.Tile) != true
                             && ReferenceEquals(lookup(source.Tile), source.Item) && Production.CanSupply(source.Item)
                             && Dispatch(group, routes, rotation, pulse);
                     }
@@ -292,6 +295,7 @@ internal sealed class Network
                 bool retry = group.Unreliable.Contains(target.Tile);
                 if (retry && group.Probe != target.Tile) continue;
                 if ((retry && group.HealthyFirst) != (pass == 1)) continue;
+                if (PendingMachine?.Invoke(target.Tile) == true) continue;
                 if (!ReferenceEquals(lookup(target.Tile), target.Item) || Production.Busy(target.Item)) continue;
                 try
                 {
