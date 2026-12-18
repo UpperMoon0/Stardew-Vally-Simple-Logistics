@@ -65,9 +65,11 @@ namespace StardewValley.Objects
         public int Space, Stored;
         public string? Received, Reject;
         public Item? Last;
+        public Action<Item>? BeforeAdd;
         public Inventory Items = new();
         public Item? addItem(Item item)
         {
+            BeforeAdd?.Invoke(item);
             if (Reject != null && item.QualifiedItemId == Reject) return item;
             Last = item;
             int amount = Math.Min(Space - Stored, item.Stack);
@@ -81,4 +83,8 @@ namespace StardewValley.Objects
     }
 }
 
-namespace StardewValley.Inventories { internal sealed class Inventory : List<StardewValley.Item> { } }
+namespace StardewValley.Inventories { internal sealed class Inventory : List<StardewValley.Item>
+    {
+        public new bool Contains(StardewValley.Item item) => item != null && base.Contains(item);
+        public int CountItemStacks() => this.Count(item => item != null);
+    } }

@@ -158,7 +158,9 @@ internal static class Production
 
         // Preserve unique singletons. A full chest can only merge the item
         // into a stack, so failed probes needn't dirty the source inventory.
-        bool detach = destination.Items.Count < destination.GetActualCapacity() || destination.Items.Contains(null!);
+        // Chest.addItem compacts empty slots first. Inventory.Contains(null)
+        // always returns false, even when a slot is vacant.
+        bool detach = destination.Items.CountItemStacks() < destination.GetActualCapacity();
         if (detach) source.Items[i] = null!;
         try
         {

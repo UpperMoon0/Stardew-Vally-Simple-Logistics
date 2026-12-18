@@ -64,6 +64,13 @@ internal static class SharedChecks
         a.Items.Add(single);
         check("rejected singleton returns to original slot", !Production.MoveSlot(a, stock, 1)
             && a.Items.Count == 2 && ReferenceEquals(a.Items[1], single));
+        var sparse = new Chest { QualifiedItemId = "(BC)130", Space = 1 };
+        for (int i = 0; i < sparse.GetActualCapacity(); i++)
+            sparse.Items.Add(i == 7 ? null! : new Item { Stack = 1 });
+        bool detached = false;
+        sparse.BeforeAdd = item => detached = !a.Items.Contains(item);
+        check("singleton detached before chest compacts a vacant slot",
+            Production.MoveSlot(a, sparse, 1) && detached && ReferenceEquals(single, sparse.Last));
         check("closed chest resumes without losing items", Production.TryMove(a, b)
             && a.Items[0].Stack == 2 && b.Stored == 1);
     }
