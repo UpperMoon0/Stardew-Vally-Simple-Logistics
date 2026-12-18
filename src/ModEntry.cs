@@ -65,6 +65,12 @@ public sealed class ModEntry : Mod
         helper.Events.World.LocationListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
         helper.Events.World.BuildingListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
         helper.Events.Multiplayer.ModMessageReceived += Receive;
+        helper.Events.Multiplayer.PeerDisconnected += (_, e) =>
+        {
+            if (!Context.IsMainPlayer) return;
+            foreach (var room in Active)
+                if (Layouts.TryGetValue(room, out var layout)) layout.Machines.Leave(e.Peer.PlayerID);
+        };
         helper.Events.Player.Warped += (_, e) =>
         {
             if (e.IsLocalPlayer && !Context.IsMainPlayer) Layouts.Clear();
@@ -406,12 +412,24 @@ public sealed class ModEntry : Mod
     {
         bool local = location == Game1.currentLocation;
         List<long>? viewers = null;
+        Farmer? incompatible = null;
         if (Context.IsMultiplayer)
+        {
             foreach (var farmer in location.farmers)
-                if (farmer != Game1.player && Helper.Multiplayer.GetConnectedPlayer(farmer.UniqueMultiplayerID)
-                        ?.GetMod(ModManifest.UniqueID) != null)
-                    (viewers ??= new()).Add(farmer.UniqueMultiplayerID);
-        layout.Machines.Update(location.NameOrUniqueName, viewers, now, RequestGuard);
+            {
+                if (farmer == Game1.player) continue;
+                if (Compatible(farmer.UniqueMultiplayerID)) (viewers ??= new()).Add(farmer.UniqueMultiplayerID);
+                else incompatible = farmer;
+            }
+        }
+        bool warned = layout.Machines.Incompatible;
+        layout.Machines.Update(location.NameOrUniqueName, viewers, now, RequestGuard, incompatible != null);
+        if (layout.Machines.Incompatible && !warned)
+        {
+            string message = $"Machine pipes paused in {location.NameOrUniqueName}. {incompatible!.Name} needs Simple Logistics {ModManifest.Version}.";
+            Monitor.Log(message, LogLevel.Warn);
+            Game1.showRedMessage(message);
+        }
         if (viewers == null)
         {
             map.Run(layout.Rotation, local ? layout.Animate : null, now, clock.Interval);

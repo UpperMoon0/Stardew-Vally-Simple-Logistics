@@ -103,6 +103,9 @@ internal sealed class MachineSync
     private readonly Dictionary<Vector2, Entry> guards = new();
     private readonly Dictionary<long, HashSet<string>> waiting = new();
     private long retryAt;
+    public bool Incompatible { get; private set; }
+
+    public void Leave(long player) => waiting.Remove(player);
 
     public void Set(Vector2 tile, string? stamp)
     {
@@ -127,6 +130,7 @@ internal sealed class MachineSync
     public bool Pending(Vector2 tile)
     {
         if (!guards.TryGetValue(tile, out var entry)) return false;
+        if (Incompatible) return true;
         foreach (var pending in waiting.Values)
             if (pending.Contains(entry.Stamp)) return true;
         return false;
@@ -138,8 +142,9 @@ internal sealed class MachineSync
             pending.ExceptWith(stamps);
     }
 
-    public void Update(string location, List<long>? viewers, long now, Action<long, Request> send)
+    public void Update(string location, List<long>? viewers, long now, Action<long, Request> send, bool incompatible = false)
     {
+        Incompatible = incompatible && guards.Count > 0;
         if (viewers == null || guards.Count == 0)
         {
             waiting.Clear();

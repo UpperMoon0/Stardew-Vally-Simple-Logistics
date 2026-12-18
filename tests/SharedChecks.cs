@@ -104,6 +104,17 @@ internal static class SharedChecks
         check("host stamp protects stale replica after local disconnection",
             MachineSync.Blocks(harvestStamp, true) && !MachineSync.Blocks(harvestStamp, false)
             && MachineSync.Blocks(loadStamp, false) && !MachineSync.Blocks(null, true));
+        int previousRequests = requests;
+        sync.Update("Farm", null, 600, Request, incompatible: true);
+        check("incompatible peer pauses only machines without impossible requests",
+            sync.Incompatible && sync.Pending(machineTile) && !sync.Pending(Vector2.Zero) && requests == previousRequests);
+        sync.Update("Farm", null, 610, Request);
+        check("incompatible peer departure resumes machines", !sync.Pending(machineTile));
+        sync.Update("Farm", new() { 10 }, 620, Request);
+        sync.Confirm(10, new[] { loadStamp });
+        sync.Leave(10);
+        sync.Update("Farm", new() { 10 }, 630, Request);
+        check("reconnected farmer must confirm again", sync.Pending(machineTile));
         sync.Set(machineTile, harvestStamp);
         sync.Prune(new());
         check("removed machine leaves no pending guard", !sync.Pending(machineTile));
