@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.dll
+*.pdb
+*.zip
+config.json
+Reference/
+Game/
+Mods/
+Saves/
