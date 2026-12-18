@@ -15,7 +15,7 @@ namespace StardewValley
         public Data GetMachineData() => new();
     }
     internal class Data { public object StatsToIncrementWhenHarvested => new(); }
-    internal static class Game1 { public static object player => new(); }
+    internal static partial class Game1 { public static object player => new(); }
 }
 
 namespace StardewValley.GameData.Machines

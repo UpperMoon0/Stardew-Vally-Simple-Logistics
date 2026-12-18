@@ -34,18 +34,18 @@ public sealed class ModEntry : Mod
 
     private void Configure(object? sender, ButtonPressedEventArgs e)
     {
-        if (e.Button is not (SButton.F8 or SButton.F9 or SButton.F7)
+        if (e.Button != SButton.MouseRight
             || !Context.IsPlayerFree || Context.IsMultiplayer)
             return;
         if (!Game1.currentLocation.Objects.TryGetValue(e.Cursor.GrabTile, out var obj) || !IsPipe(obj))
             return;
 
-        var pipe = Settings(obj);
-        if (e.Button == SButton.F8)
-            obj.modData[PullKey] = Pipe.Next(pipe.Pull).ToString();
-        if (e.Button == SButton.F9)
-            obj.modData[OutputKey] = Pipe.Next(pipe.Output).ToString();
-        Game1.showGlobalMessage(Settings(obj).ToString());
+        Helper.Input.Suppress(e.Button);
+        Game1.activeClickableMenu = new PipeMenu(Settings(obj), pipe =>
+        {
+            obj.modData[PullKey] = pipe.Pull.ToString();
+            obj.modData[OutputKey] = pipe.Output.ToString();
+        });
     }
 
     private static void Tick(object? sender, TimeChangedEventArgs e)

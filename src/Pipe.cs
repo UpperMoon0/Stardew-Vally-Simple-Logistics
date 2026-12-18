@@ -5,7 +5,6 @@ internal enum Side { Off, North, East, South, West }
 internal readonly record struct Pipe(Side Pull, Side Output)
 {
     public bool Active => Pull != Side.Off && Output != Side.Off && Pull != Output;
-    public static Side Next(Side side) => side == Side.West ? Side.Off : side + 1;
 
     public static Side Read(string? value) => value switch
     {
@@ -24,7 +23,4 @@ internal readonly record struct Pipe(Side Pull, Side Output)
         Side.West => (-1, 0),
         _ => throw new ArgumentOutOfRangeException(nameof(side))
     };
-
-    public override string ToString() =>
-        $"Pull from {Pull}  |  Send to {Output}" + (Active ? "" : "  (off)");
 }

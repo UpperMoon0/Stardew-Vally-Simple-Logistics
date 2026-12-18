@@ -22,7 +22,6 @@ foreach (var invalid in new Pipe[] { default, new(Side.West, Side.Off), new(Side
     new(Side.West, Side.West), new(Pipe.Read("unknown"), Side.East) })
     Production.Transfer(invalid, _ => throw new Exception("inactive pipe accessed inventory"));
 Check("disabled pipes skip all inventory access", true);
-Check("side cycle", Pipe.Next(Side.West) == Side.Off && Pipe.Next(Side.Off) == Side.North);
 Check("tile offsets", Pipe.Offset(Side.North) == (0,-1) && Pipe.Offset(Side.West) == (-1,0)
     && Pipe.Offset(Side.South) == (0,1) && Pipe.Offset(Side.East) == (1,0));
 Production.Transfer(new Pipe(Side.North, Side.East), Neighbor);
@@ -65,3 +64,50 @@ Check("one item per tick", input.Items[0].Stack == 1 && output.Stored == 1);
 Move();
 Move();
 Check("empty source cannot duplicate", input.Items.Count == 0 && output.Stored == 2);
+
+Pipe? saved = null;
+var menu = new PipeMenu(default, value => saved = value);
+void Click(int x, int y) => menu.receiveLeftClick(menu.xPositionOnScreen + x, menu.yPositionOnScreen + y);
+Click(85, 200); // west
+Click(399, 200); // west
+Click(432, 376);
+Check("same-side selection blocks save", saved is null && !menu.Closed);
+Click(587, 200); // east
+Check("selection is a draft", saved is null);
+Click(432, 376);
+Check("save applies both directions", saved == east && menu.Closed);
+
+menu = new PipeMenu(east, value => saved = value);
+Click(179, 200);
+Click(240, 376);
+Check("cancel discards changes", saved == east && menu.Closed);
+menu = new PipeMenu(east, value => saved = value);
+Click(179, 144);
+menu.receiveKeyPress(Microsoft.Xna.Framework.Input.Keys.Escape);
+Check("escape discards changes", saved == east && menu.Closed);
+menu = new PipeMenu(east, value => saved = value);
+Game1.uiViewport = new(0, 0, 800, 600);
+menu.gameWindowSizeChanged(default, Game1.uiViewport);
+Check("resize recenters", menu.xPositionOnScreen == 64 && menu.yPositionOnScreen == 80);
+Click(493, 200);
+Click(432, 376);
+Check("off disables and preserves other side", saved == new Pipe(Side.West, Side.Off));
+
+foreach (Side pull in Enum.GetValues<Side>())
+foreach (Side outputSide in Enum.GetValues<Side>())
+{
+    var candidate = new Pipe(pull, outputSide);
+    if (pull != Side.Off && pull == outputSide) continue;
+    saved = null;
+    menu = new PipeMenu(default, value => saved = value);
+    void Select(int center, Side side)
+    {
+        var (x, y) = side == Side.Off ? (0, 0) : Pipe.Offset(side);
+        Click(center + 94 * x, 200 + 56 * y);
+    }
+    Select(179, pull);
+    Select(493, outputSide);
+    Click(432, 376);
+    if (saved != candidate) throw new Exception($"Failed selection {candidate}");
+}
+Check("all 21 valid direction pairs", true);

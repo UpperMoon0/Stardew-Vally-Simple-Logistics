@@ -21,7 +21,7 @@ internal static class PipeAssets
             {
                 Name = Id,
                 DisplayName = "Transfer Pipe",
-                Description = "F8 sets the pull side. F9 sets the output side.",
+                Description = "Right-click to choose where to pull from and send to.",
                 Texture = Texture,
                 SpriteIndex = 0,
                 CanBePlacedIndoors = true,

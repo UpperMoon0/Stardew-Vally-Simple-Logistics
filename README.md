@@ -1,4 +1,4 @@
-# NsTut Automation 0.2.0
+# NsTut Automation 0.3.0
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC. The game build and playtest are pending.
 
@@ -6,15 +6,13 @@ Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC. The game b
 
 Craft a pipe from one copper bar and five wood. Place it between two adjacent endpoints. No chest settings are required. The old chest flag is ignored. Without a configured pipe the mod does nothing to storage or machines.
 
-Stand beside a pipe and point at it.
+Stand beside a pipe and **right-click it**. The two compass controls show the current settings.
 
-| Key | Action |
-| --- | --- |
-| F7 | Show the current settings |
-| F8 | Cycle the side to pull from |
-| F9 | Cycle the side to deliver to |
+1. Under **Pull from**, click the side facing the source.
+2. Under **Send to**, click the side facing the destination.
+3. Check the route and click **Save**. **Cancel** or **Esc** discards edits.
 
-Each side cycles through Off, North, East, South, West and back to Off. Directions are relative to the pipe. Either side Off or both sides equal disables transfers. New pipes start off. Settings are saved on the placed pipe.
+Directions are relative to the pipe. Select **Off** in either compass and save to pause transfers. New pipes start off. The menu prevents saving the same direction on both sides. Existing pipe settings carry over.
 
 ```text
 [Ore and coal] → [Pipe A] → [Furnace] → [Pipe B] → [Bars]
@@ -47,8 +45,8 @@ To install into the game's Mods folder, run the following with your game path. O
 dotnet build src -c Release -p:EnableModDeploy=true '-p:GamePath=D:\SteamLibrary\steamapps\common\Stardew Valley'
 ```
 
-Tests simulate storage and machine calls. They cannot validate game API compatibility, crafting, placement or recipe consumption. Keep game files and local source references outside version control.
+Tests simulate storage, machine calls and menu input without rendering. They cannot validate game API compatibility, crafting, placement or recipe consumption. Keep game files and local source references outside version control.
 
 ## First playtest
 
-Use a disposable save. Verify that a chest beside a furnace does nothing. Craft two pipes and build the layout above. Add 10 copper ore and 2 coal. Verify no movement until both sides of A are set. Check the first bar waits until B is configured. Fill the output chest before the second bar finishes and verify that freeing a slot later yields exactly one waiting bar. Save and reload to check settings with F7. Disable or remove A and check that further ingredients stay in storage.
+Use a disposable save. Verify that a chest beside a furnace does nothing. Craft two pipes and build the layout above. Add 10 copper ore and 2 coal. Verify no movement until both sides of A are set. Check the first bar waits until B is configured. Fill the output chest before the second bar finishes and verify that freeing a slot later yields exactly one waiting bar. Save and reload to check settings by reopening each pipe menu. Disable or remove A and check that further ingredients stay in storage.
