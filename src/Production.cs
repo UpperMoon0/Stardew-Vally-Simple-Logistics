@@ -1,43 +1,67 @@
 using StardewValley;
 using StardewValley.Objects;
 using StardewValley.GameData.Machines;
-using Machine = StardewValley.Object;
+using Placed = StardewValley.Object;
 
 namespace NsTut.Automation;
 
 internal static class Production
 {
-    public static void Run(Machine machine, Chest chest)
+    private static bool Storage(Placed obj) => obj is Chest &&
+        obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
+
+    private static bool Machine(Placed obj) => obj.QualifiedItemId is
+        "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13";
+
+    public static void Transfer(Pipe pipe, Func<Side, Placed?> neighbor)
     {
-        // Keg, preserves jar, mayonnaise machine, cheese press, loom, oil maker, furnace.
-        if (machine.QualifiedItemId is not ("(BC)12" or "(BC)15" or "(BC)24" or "(BC)16"
-            or "(BC)17" or "(BC)19" or "(BC)13"))
+        if (!pipe.Active || neighbor(pipe.Pull) is not { } source
+            || neighbor(pipe.Output) is not { } target || ReferenceEquals(source, target))
             return;
 
-        if (machine.heldObject.Value is { } product)
+        if (source is Chest input && Storage(input))
         {
-            if (!machine.readyForHarvest.Value)
-                return;
-
-            // addItem may transfer only part of a stack. Keep exactly the remainder.
+            if (target is Chest output && Storage(output))
+                MoveOne(input, output);
+            else if (Machine(target) && target.heldObject.Value is null
+                && !target.readyForHarvest.Value && target.MinutesUntilReady <= 0)
+                target.AttemptAutoLoad(input.Items, Game1.player);
+        }
+        else if (Machine(source) && target is Chest destination && Storage(destination)
+            && source.readyForHarvest.Value && source.heldObject.Value is { } product)
+        {
             int before = product.Stack;
-            var remainder = chest.addItem(product);
+            var remainder = destination.addItem(product);
             int moved = before - (remainder?.Stack ?? 0);
-            machine.heldObject.Value = (Machine?)remainder;
+            source.heldObject.Value = (Placed?)remainder;
             if (remainder is null)
             {
-                machine.readyForHarvest.Value = false;
-                machine.showNextIndex.Value = false;
-                machine.ResetParentSheetIndex();
+                source.readyForHarvest.Value = false;
+                source.showNextIndex.Value = false;
+                source.ResetParentSheetIndex();
             }
             if (moved > 0)
-                MachineDataUtility.UpdateStats(machine.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
-            if (remainder is not null)
-                return;
+                MachineDataUtility.UpdateStats(source.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
         }
+    }
 
-        // The game's hopper logic handles recipes, fuel and ingredient consumption.
-        if (!machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0)
-            machine.AttemptAutoLoad(chest.Items, Game1.player);
+    private static void MoveOne(Chest source, Chest destination)
+    {
+        for (int i = 0; i < source.Items.Count; i++)
+        {
+            var item = source.Items[i];
+            if (item is null || item.Stack <= 0)
+                continue;
+            // Preserve the actual item for singletons with unique state.
+            var transfer = item.Stack == 1 ? item : item.getOne();
+            if (destination.addItem(transfer) is null)
+            {
+                if (ReferenceEquals(item, transfer))
+                    source.Items.RemoveAt(i);
+                else
+                    item.Stack--;
+            }
+            return;
+        }
     }
 }

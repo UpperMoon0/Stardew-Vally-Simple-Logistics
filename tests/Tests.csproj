@@ -6,6 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../src/Production.cs" />
+    <Compile Include="../src/Production.cs;../src/Pipe.cs" />
   </ItemGroup>
 </Project>

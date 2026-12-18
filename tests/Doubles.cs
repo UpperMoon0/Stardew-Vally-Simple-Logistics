@@ -2,7 +2,7 @@
 namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
-    internal class Item { public int Stack; }
+    internal class Item { public int Stack; public Item getOne() => new Item { Stack = 1 }; }
     internal class Object : Item
     {
         public string QualifiedItemId = "";
@@ -29,10 +29,10 @@ namespace StardewValley.GameData.Machines
 
 namespace StardewValley.Objects
 {
-    internal class Chest
+    internal class Chest : Object
     {
         public int Space, Stored;
-        public object Items => new();
+        public List<Item> Items = new();
         public Item? addItem(Item item)
         {
             int amount = Math.Min(Space - Stored, item.Stack);

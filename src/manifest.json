@@ -1,8 +1,8 @@
 {
   "Name": "NsTut Automation",
   "Author": "NsTut",
-  "Version": "0.1.0",
-  "Description": "Stock and empty production machines from adjacent marked chests.",
+  "Version": "0.2.0",
+  "Description": "Craft configurable transfer pipes for storage and production.",
   "UniqueID": "NsTut.Automation",
   "EntryDll": "NsTut.Automation.dll",
   "MinimumApiVersion": "4.1.0",
