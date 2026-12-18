@@ -152,6 +152,32 @@ public sealed class ModEntry : Mod
         return false;
     }
 
+    // A pipe outside the viewport can change an on-screen junction. Read
+    // actual replicated data, since object list events don't cover modData.
+    private static Network ScanView(GameLocation location, Layout layout)
+    {
+        layout.RemoteModes = new();
+        foreach (var pair in location.Objects.Pairs)
+        {
+            if (!IsPipe(pair.Value)) continue;
+            pair.Value.modData.TryGetValue(PortsKey, out var modes);
+            layout.RemoteModes.Add((pair.Value, modes));
+        }
+        return Scan(location);
+    }
+
+    private static void RefreshView(Layout layout)
+    {
+        if (layout.RemoteModes == null) return;
+        foreach (var (pipe, cached) in layout.RemoteModes)
+        {
+            pipe.modData.TryGetValue(PortsKey, out var modes);
+            if (cached == modes) continue;
+            layout.Reset();
+            return;
+        }
+    }
+
     // Only replace placed pipes. Vanilla still handles placement previews.
     private static bool DrawPipe(Placed __instance, SpriteBatch __0, int __1, int __2, float __3)
     {
@@ -160,19 +186,7 @@ public sealed class ModEntry : Mod
 
         var tile = new Vector2(__1, __2);
         var layout = Layouts.GetOrCreateValue(location);
-        // Mod data replicates independently of object list events. Compare
-        // the actual received modes, not the arrival time of a mod message.
-        if (!Context.IsMainPlayer)
-        {
-            __instance.modData.TryGetValue(PortsKey, out var modes);
-            if (layout.RemoteModes == null || !layout.RemoteModes.TryGetValue(tile, out var cached) || cached != modes)
-            {
-                layout.Map = null;
-                layout.RemoteModes = location.Objects.Pairs.Where(p => IsPipe(p.Value))
-                    .ToDictionary(p => p.Key, p => p.Value.modData.TryGetValue(PortsKey, out var value) ? value : null);
-            }
-        }
-        var map = layout.Map ??= Scan(location);
+        var map = layout.Map ??= Context.IsMainPlayer ? Scan(location) : ScanView(location, layout);
         if (!map.Visible.TryGetValue(tile, out var visible)) return true;
         sheet ??= Game1.content.Load<Texture2D>(PipeAssets.Texture);
         var position = Game1.GlobalToLocal(Game1.viewport, tile * 64);
@@ -324,7 +338,11 @@ public sealed class ModEntry : Mod
     {
         if (!Context.IsWorldReady) return;
         long now = Environment.TickCount64;
-        if (Layouts.TryGetValue(Game1.currentLocation, out var current)) current.Advance(now);
+        if (Layouts.TryGetValue(Game1.currentLocation, out var current))
+        {
+            if (!Context.IsMainPlayer && e.IsMultipleOf(6)) RefreshView(current);
+            current.Advance(now);
+        }
         if (!Context.IsMainPlayer) return;
         if (reindex)
         {
