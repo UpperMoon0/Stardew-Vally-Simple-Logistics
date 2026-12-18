@@ -66,6 +66,18 @@ internal static class RecipeChecks
         Line(join,external,localOre,Furnace()).Run(new(),null);
         check("use local fuel before separate kiln", Left(localOre) == 0 && Left(external) == 1);
 
+        foreach (bool filtered in new[] { false, true })
+        {
+            var high = Source(false,copper,4);
+            var low = (Chest)Source(false,copper,8);
+            low.Items.Add(new Item { QualifiedItemId = coal, Stack = 1 });
+            var rules = new Routing().Set(Side.North,new Rule(1)).Set(Side.West,new Rule(-1));
+            if (filtered) rules = rules.Set(Side.East, new Rule(Items:new[] { copper }));
+            Line(join with { Rules = rules },high,low,Furnace()).Run(new(),null);
+            check($"fuel chest preserves higher ore priority filtered={filtered}",
+                Left(high) == 0 && Left(low) == 7 && low.Items.Single().QualifiedItemId == copper);
+        }
+
         var preferred = Source(false,wood,4);
         var bulk = Source(false,wood,100);
         var batch = new Machine { QualifiedItemId = "(BC)114", Cost = 10, LoadSucceeds = true };

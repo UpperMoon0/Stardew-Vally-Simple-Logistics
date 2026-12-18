@@ -119,6 +119,9 @@ internal static class Production
         private readonly Dictionary<string, List<Item>> stacks = new();
         private readonly HashSet<Item> seen = new(ReferenceEqualityComparer.Instance);
 
+        private Item? privatePrimary;
+        private int primaryCount;
+
         public void Add(Supply supply)
         {
             var item = supply.Item;
@@ -157,11 +160,19 @@ internal static class Production
                         if (local == null)
                         {
                             local = new Batch();
-                            // The chest providing private fuel must contribute
-                            // the primary too. Only that primary is attempted.
-                            local.Add(part.Supply);
+                            // Keep primary stock in source order even when a
+                            // lower-priority supplier has the fuel.
+                            foreach (var candidate in parts)
+                                if (ReferenceEquals(candidate.Copy, primary)) local.Add(candidate.Supply);
+                            local.primaryCount = local.Items[0].Stack;
                         }
-                        local.Add(new(chest, item, part.Supply.Route));
+                        if (!seen.Contains(item))
+                            local.privatePrimary = part.Supply.Item;
+                        var route = part.Supply.Route;
+                        // An explicitly routed auxiliary uses its own arm.
+                        foreach (var allowed in supplies)
+                            if (ReferenceEquals(allowed.Item, item)) { route = allowed.Route; break; }
+                        local.Add(new(chest, item, route));
                         break;
                     }
                 }
@@ -179,12 +190,17 @@ internal static class Production
             var remaining = new Dictionary<Item,int>(ReferenceEqualityComparer.Instance);
             foreach (var item in Items)
                 if (item != null) remaining[item] = item.Stack;
+            // Private (filtered) fuel is available only with a contribution
+            // from its own chest. Reserve one unit, respecting higher ranks
+            // for every other unit, and never charge a rejected primary.
+            bool reserve = privatePrimary != null && remaining.GetValueOrDefault(parts[0].Copy) < primaryCount;
             Exception? failure = null;
             for (int i = parts.Count - 1; i >= 0; i--)
             {
                 var (supply, copy, count) = parts[i];
                 int available = remaining.GetValueOrDefault(copy);
-                int left = Math.Min(count, available);
+                int limit = reserve && ReferenceEquals(privatePrimary, supply.Item) ? count - 1 : count;
+                int left = Math.Min(limit, available);
                 remaining[copy] = available - left;
                 if (left == count) continue;
                 used[supply.Route] = supply.Item.QualifiedItemId;
