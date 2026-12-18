@@ -179,6 +179,30 @@ internal static class DestinationReview
             results.Add(("recovered destination reenters rotation", broken.Loaded == wood));
         }
 
+        foreach (bool high in new[] { false, true })
+        {
+            var north = new Machine { QualifiedItemId="(BC)114", ThrowOnLoad=true };
+            var east = new Machine { QualifiedItemId="(BC)114", ThrowOnLoad=true };
+            var south = Box();
+            var west = Box(wood);
+            var endpoints = new Dictionary<Vector2,Machine> {
+                [new(0,-1)] = north, [new(1,0)] = east, [new(0,1)] = south, [new(-1,0)] = west
+            };
+            var rank = new Rule(high ? 1 : 0);
+            var ports = p with { Rules = new Routing(rank,rank,default,default) };
+            var shared = new Network(new[] { (Vector2.Zero, ports) }, t => endpoints.GetValueOrDefault(t));
+            var queue = new Network.Rotation();
+            for (int tick=0; tick<100; tick++) shared.Run(queue,null,tick*250,250);
+            Console.WriteLine($"Two faulty receivers high={high}: {north.Loads}, {east.Loads}, healthy={south.Stored}");
+            results.Add(($"multiple faulty receivers cannot starve storage high={high}",
+                north.Loads > 0 && east.Loads > 0 && south.Stored >= 30
+                && south.Stored + west.Items.Sum(item => item.Stack) == 100));
+            east.ThrowOnLoad = false;
+            east.LoadSucceeds = true;
+            for (int tick=100; tick<110; tick++) shared.Run(queue,null,tick*250,250);
+            results.Add(($"second receiver recovers while first still throws high={high}", east.Loaded == wood));
+        }
+
         foreach (var result in results) check(result.label,result.ok);
     }
 }

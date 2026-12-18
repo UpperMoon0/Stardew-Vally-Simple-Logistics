@@ -37,7 +37,34 @@ internal sealed class Network
     {
         public readonly HashSet<Vector2> Served = new();
         public readonly HashSet<Vector2> Faulted = new();
-        public HashSet<Vector2> FailedTargets = new(), DeferredTargets = new();
+        public readonly HashSet<Vector2> Unreliable = new();
+        public readonly LinkedList<Vector2> Retries = new();
+        public Vector2? Probe;
+        public bool HealthyFirst;
+
+        public void StartCheck()
+        {
+            Served.Clear();
+            Faulted.Clear();
+            Probe = null;
+            if (Retries.First is not { } next)
+            {
+                HealthyFirst = false;
+                return;
+            }
+
+            // Rotate one known failure per check, independent of its priority.
+            // Alternate normal priority with a guaranteed healthy-first pass.
+            HealthyFirst = !HealthyFirst;
+            Probe = next.Value;
+            // Advance only on normal passes so an even number of failed
+            // endpoints cannot lock one into the fallback position forever.
+            if (!HealthyFirst)
+            {
+                Retries.RemoveFirst();
+                Retries.AddLast(next);
+            }
+        }
         public int Misses;
         public long RetryAt;
     }
@@ -182,10 +209,7 @@ internal sealed class Network
         foreach (var group in groups)
         {
             if (now < group.RetryAt) continue;
-            group.Served.Clear();
-            group.Faulted.Clear();
-            (group.DeferredTargets, group.FailedTargets) = (group.FailedTargets, group.DeferredTargets);
-            group.FailedTargets.Clear();
+            group.StartCheck();
             foreach (var tier in group.Sources)
             {
                 var sources = tier.Entries;
@@ -240,9 +264,7 @@ internal sealed class Network
 
     private bool Dispatch(Group group, Contact[] routes, Rotation rotation, Action<List<Hop>>? pulse)
     {
-        // A failed endpoint is unavailable for the rest of this pass. On the
-        // next pass try healthy alternatives first, even for a single source.
-        int passes = group.DeferredTargets.Count == 0 ? 1 : 2;
+        int passes = group.HealthyFirst && group.Probe.HasValue ? 2 : 1;
         for (int pass = 0; pass < passes; pass++)
         foreach (var tier in group.Targets)
         {
@@ -254,8 +276,9 @@ internal sealed class Network
             {
                 var exits = targets[node.Value];
                 var target = exits[0].Main;
-                if (group.FailedTargets.Contains(target.Tile)
-                    || group.DeferredTargets.Contains(target.Tile) != (pass == 1)) continue;
+                bool retry = group.Unreliable.Contains(target.Tile);
+                if (retry && group.Probe != target.Tile) continue;
+                if ((retry && group.HealthyFirst) != (pass == 1)) continue;
                 if (!ReferenceEquals(lookup(target.Tile), target.Item)) continue;
                 try
                 {
@@ -263,8 +286,15 @@ internal sealed class Network
                 }
                 catch
                 {
-                    group.FailedTargets.Add(target.Tile);
+                    if (group.Unreliable.Add(target.Tile)) group.Retries.AddLast(target.Tile);
+                    if (retry) group.Probe = null;
                     throw;
+                }
+                if (retry)
+                {
+                    group.Unreliable.Remove(target.Tile);
+                    group.Retries.Remove(target.Tile);
+                    group.Probe = null;
                 }
                 // Move only the successful destination. Skipped chests retain their
                 // relative order across unrelated deliveries, without per-item state.
