@@ -1,0 +1,98 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.Locations;
+using StardewValley.Menus;
+using StardewValley.Objects;
+using Obj = StardewValley.Object;
+
+namespace LogisticsChecks;
+
+// Invoke the installed build through SMAPI, without loading a save or shipping test code.
+public sealed class Checks : Mod
+{
+    public override void Entry(IModHelper helper) =>
+        helper.ConsoleCommands.Add("logistics_check", "Run at the title screen.", (_, _) =>
+        {
+            if (Context.IsWorldReady || Game1.activeClickableMenu is not TitleMenu)
+            {
+                Monitor.Log("Return to the title screen first.", LogLevel.Warn);
+                return;
+            }
+            Run();
+            Monitor.Log("Logistics integration checks passed.", LogLevel.Info);
+        });
+
+    private static void Require(bool passed, string message)
+    {
+        if (!passed) throw new InvalidOperationException(message);
+    }
+
+    private static void Run()
+    {
+        var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");
+        Type ModType(string name) => assembly.GetType("NsTut.Automation." + name, true)!;
+        var rule = ModType("Rule");
+        var empty = Activator.CreateInstance(rule);
+        var move = ModType("Production").GetMethod("TryMove")!;
+        bool Move(Obj from, Obj to, object? filter = null) =>
+            (bool)move.Invoke(null, new[] { from, to, filter ?? empty, empty })!;
+
+        var room = new GameLocation();
+        Obj Place(int x, string id)
+        {
+            var item = ItemRegistry.Create<Obj>("(BC)" + id);
+            room.Objects.Add(new Vector2(x,1), item);
+            return item;
+        }
+        const string pipeId = "NsTut.Automation_PushPipe";
+        var pipe = Place(2,pipeId);
+        var furnace = Place(3,"13");
+        var box = new Chest(true);
+        room.Objects.Add(new(1,1),box);
+        Require(pipe.isPassable() && !box.isPassable() && !furnace.isPassable(), "Collision patch");
+        Require(Game1.content.Load<Texture2D>("Mods/NsTut.Automation/Pipe").Width == 256
+            && Game1.content.Load<Dictionary<string,string>>("Data/CraftingRecipes").ContainsKey(pipeId), "Assets");
+
+        var settings = ModType("ModEntry").GetMethod("Settings", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var create = ModType("PipeEditor").GetMethod("Create")!;
+        var ports = settings.Invoke(null,new object[] {pipe});
+        var menu = (IClickableMenu)create.Invoke(null,new object?[] {room,new Vector2(2,1),ports,null})!;
+        Require(menu.width <= Game1.uiViewport.Width && menu.height <= Game1.uiViewport.Height, "Editor bounds");
+        using (var batch = new SpriteBatch(Game1.graphics.GraphicsDevice))
+        {
+            batch.Begin(samplerState: SamplerState.PointClamp);
+            menu.draw(batch);
+            batch.End();
+        }
+
+        box.Items.Add(ItemRegistry.Create("(O)380",5));
+        box.Items.Add(ItemRegistry.Create("(O)378",6));
+        box.Items.Add(ItemRegistry.Create("(O)382",1));
+        var copper = Activator.CreateInstance(rule,1,false,new[] { "(O)378" });
+        Require(Move(box,furnace,copper) && furnace.heldObject.Value?.QualifiedItemId == "(O)334"
+            && box.Items.Count == 2 && box.Items[0].Stack == 5 && box.Items[1].Stack == 1, "Furnace fuel and ore");
+
+        var chipper = (WoodChipper)Place(4,"211");
+        var kiln = Place(5,"114");
+        chipper.depositedItem.Value = ItemRegistry.Create<Obj>("(O)709");
+        chipper.heldObject.Value = ItemRegistry.Create<Obj>("(O)388",14);
+        chipper.readyForHarvest.Value = true;
+        Require(Move(chipper,kiln) && chipper.heldObject.Value?.Stack == 4
+            && kiln.heldObject.Value?.QualifiedItemId == "(O)382" && chipper.depositedItem.Value != null, "Kiln cost");
+        Require(Move(chipper,box) && chipper.depositedItem.Value == null, "Chipper reset");
+
+        var press = Place(6,"16");
+        press.heldObject.Value = ItemRegistry.Create<Obj>("(O)424");
+        press.readyForHarvest.Value = true;
+        var outside = new Cask(new Vector2(7,1));
+        room.Objects.Add(new(7,1),outside);
+        Require(!Move(press,outside) && press.heldObject.Value != null, "Cask outside cellar");
+        var cellar = new Cellar();
+        var cask = new Cask(new Vector2(2,2));
+        cellar.Objects.Add(new(2,2),cask);
+        Require(Move(press,cask) && cask.heldObject.Value?.QualifiedItemId == "(O)424", "Cellar cask");
+    }
+}

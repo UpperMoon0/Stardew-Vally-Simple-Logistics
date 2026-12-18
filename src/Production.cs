@@ -40,14 +40,14 @@ internal static class Production
             if (target is Chest output && Storage(output))
                 return MoveOne(input, output, pull, send);
             if (!Idle(target)) return false;
-            if (!pull.HasFilter && !send.HasFilter)
-                return target.AttemptAutoLoad(input.Items, Game1.player);
 
             // Mirror the game's hopper for eligible primary inputs. Auxiliary fuel
             // still comes from this chest, never from the player's backpack.
             var previous = Placed.autoLoadFrom;
             try
             {
+                if (!pull.HasFilter && !send.HasFilter)
+                    return target.AttemptAutoLoad(input.Items, Game1.player);
                 Placed.autoLoadFrom = input.Items;
                 for (int i = 0; i < input.Items.Count; i++)
                 {

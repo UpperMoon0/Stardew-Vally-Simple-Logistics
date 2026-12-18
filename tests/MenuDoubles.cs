@@ -47,7 +47,7 @@ namespace StardewValley.Menus
     // Run the actual menu hit testing without starting a graphics device.
     internal abstract class IClickableMenu
     {
-        public int xPositionOnScreen, yPositionOnScreen;
+        public int xPositionOnScreen, yPositionOnScreen, width, height;
         public bool Closed { get; private set; }
         protected IClickableMenu(int x, int y, int width, int height) { }
         protected virtual void cleanupBeforeExit() { }

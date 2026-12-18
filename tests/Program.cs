@@ -227,7 +227,7 @@ Check("missing target retracts only output", Direct(input, null) == Ports.Shut.S
 Check("missing source retracts only input", Direct(null, furnace) == Ports.Shut.Set(Side.East, Port.Auto));
 Check("replacing endpoint restores route", Direct(input, furnace) == Ports.Read(null, "West", "East"));
 Check("unsupported endpoint stays capped", Direct(input, new Machine()).East == Port.Closed);
-Check("machine pair cannot transfer", !Production.TryMove(furnace, new Machine { QualifiedItemId = "(BC)12" }));
+Check("empty machine cannot supply another machine", !Production.TryMove(furnace, new Machine { QualifiedItemId = "(BC)12" }));
 
 input.Items.Add(new Item { Stack = 1 });
 Check("failed recipe gives no pulse", !Transfer(east, Neighbor));
@@ -343,4 +343,6 @@ foreach (Side send in Ports.Sides)
     }
 }
 Check("hover marks and 180 directed pulse positions", true);
+ReviewChecks.Run(Check);
+RoutingReview.Run(Check);
 NetworkTests.Run(Check);

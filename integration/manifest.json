@@ -1,0 +1,10 @@
+{
+  "Name": "Simple Logistics integration checks",
+  "Author": "NsTut",
+  "Version": "1.0.0",
+  "Description": "Optional title-screen checks for local development.",
+  "UniqueID": "NsTut.LogisticsChecks",
+  "EntryDll": "LogisticsChecks.dll",
+  "MinimumApiVersion": "4.1.0",
+  "Dependencies": [{ "UniqueID": "NsTut.Automation" }]
+}

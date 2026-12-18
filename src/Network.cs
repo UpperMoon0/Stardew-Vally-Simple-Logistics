@@ -15,9 +15,23 @@ internal sealed class Network
         public readonly List<End> Inputs = new(), Outputs = new();
     }
 
-    private sealed record Tier(int Priority, End[][] Entries);
+    // A contact groups equivalent sides so one rejected recipe is tried only once.
+    private sealed record Contact(End Main, End[] Sides);
+    private static Contact[] Contacts(IEnumerable<End> ends)
+    {
+        var groups = new List<List<End>>();
+        foreach (var end in ends)
+        {
+            var group = groups.Find(g => Equivalent(g[0].Rule, end.Rule));
+            if (group == null) groups.Add(new List<End> { end });
+            else group.Add(end);
+        }
+        return groups.Select(g => new Contact(g[0],g.ToArray())).ToArray();
+    }
+
+    private sealed record Tier(int Priority, Contact[][] Entries);
     private static Tier[] Tiers(End[] ends) => ends.GroupBy(e => e.Rule.Priority)
-        .OrderByDescending(g => g.Key).Select(g => new Tier(g.Key, g.GroupBy(e => e.Tile).Select(t => t.ToArray()).ToArray())).ToArray();
+        .OrderByDescending(g => g.Key).Select(g => new Tier(g.Key, g.GroupBy(e => e.Tile).Select(Contacts).ToArray())).ToArray();
 
     private sealed record Group(Tier[] Sources, Tier[] Targets, Lane Key)
     {
@@ -169,18 +183,25 @@ internal sealed class Network
             {
                 var sources = tier.Entries;
                 var key = (group.Key, tier.Priority);
-                int first = rotation.First.GetValueOrDefault(key) % sources.Length;
-                for (int i = 0; i < sources.Length; i++)
+                // Stable partition: unsuccessful sources keep their place ahead of
+                // every winner, even when unrelated destinations are always free.
+                if (!rotation.Order.TryGetValue(key, out var order) || order.Length != sources.Length)
+                    rotation.Order[key] = order = Enumerable.Range(0, sources.Length).ToArray();
+                int waiting = 0;
+                rotation.Winners.Clear();
+                foreach (int index in order)
                 {
-                    int index = (first + i) % sources.Length;
                     var routes = sources[index];
-                    var source = routes[0];
-                    if (group.Served.Contains(source.Tile) || !ReferenceEquals(lookup(source.Tile), source.Item)
-                        || !Production.CanSupply(source.Item)) continue;
-                    if (!Dispatch(group, routes, rotation, pulse)) continue;
-                    group.Served.Add(source.Tile);
-                    rotation.First[key] = (index + 1) % sources.Length;
+                    var source = routes[0].Main;
+                    if (!group.Served.Contains(source.Tile) && ReferenceEquals(lookup(source.Tile), source.Item)
+                        && Production.CanSupply(source.Item) && Dispatch(group, routes, rotation, pulse))
+                    {
+                        group.Served.Add(source.Tile);
+                        rotation.Winners.Add(index);
+                    }
+                    else order[waiting++] = index;
                 }
+                rotation.Winners.CopyTo(order, waiting);
             }
             if (group.Served.Count != 0)
             {
@@ -195,7 +216,7 @@ internal sealed class Network
         }
     }
 
-    private bool Dispatch(Group group, End[] routes, Rotation rotation, Action<List<Hop>>? pulse)
+    private bool Dispatch(Group group, Contact[] routes, Rotation rotation, Action<List<Hop>>? pulse)
     {
         foreach (var tier in group.Targets)
         {
@@ -206,13 +227,15 @@ internal sealed class Network
             {
                 int index = (first + i) % targets.Length;
                 var exits = targets[index];
-                if (!ReferenceEquals(lookup(exits[0].Tile), exits[0].Item)) continue;
-                foreach (var source in routes)
-                foreach (var target in exits)
+                if (!ReferenceEquals(lookup(exits[0].Main.Tile), exits[0].Main.Item)) continue;
+                foreach (var entry in routes)
+                foreach (var exit in exits)
                 {
+                    var source = entry.Main;
+                    var target = exit.Main;
                     if (!Production.TryMove(source.Item, target.Item, source.Rule, target.Rule)) continue;
                     rotation.Destination[key] = (index + 1) % targets.Length;
-                    pulse?.Invoke(Path(source, target));
+                    pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
                     return true;
                 }
             }
@@ -225,14 +248,40 @@ internal sealed class Network
     private static End[] Ordered(IEnumerable<End> ends) => ends
         .OrderByDescending(e => e.Rule.Priority).ThenBy(e => e.Tile.Y).ThenBy(e => e.Tile.X)
         .ThenBy(e => e.Lane.Tile.Y).ThenBy(e => e.Lane.Tile.X)
-        .GroupBy(e => e.Tile).SelectMany(g => g.Any(e => e.Rule.HasFilter)
-            ? g.Where(e => e.Rule.HasFilter)
-            : g.OrderByDescending(e => e.Rule.Priority != 0).Take(1)).ToArray();
+        .GroupBy(e => e.Tile).SelectMany(g =>
+        {
+            if (g.Any(e => e.Rule.HasFilter)) return g.Where(e => e.Rule.HasFilter);
+            int priority = g.FirstOrDefault(e => e.Rule.Priority != 0).Rule.Priority;
+            return g.Where(e => e.Rule.Priority == priority);
+        }).ToArray();
 
     internal sealed class Rotation
     {
-        internal readonly Dictionary<(Lane, int), int> First = new(), Destination = new();
+        internal readonly Dictionary<(Lane, int), int[]> Order = new();
+        internal readonly List<int> Winners = new();
+        internal readonly Dictionary<(Lane, int), int> Destination = new();
     }
+
+    // Equivalent connections differ only in the route used for the pulse.
+    // Compare after moving so blocked inventories never trigger pathfinding.
+    private List<Hop> Shortest(End[] routes, End[] exits)
+    {
+        var best = Path(routes[0], exits[0]);
+        if (best.Count == 1 || (routes.Length == 1 && exits.Length == 1)) return best;
+        foreach (var entry in routes)
+        foreach (var exit in exits)
+        {
+            if (entry.Lane == routes[0].Lane && exit.Lane == exits[0].Lane) continue;
+            var path = Path(entry, exit);
+            if (path.Count < best.Count) best = path;
+            if (best.Count == 1) return best;
+        }
+        return best;
+    }
+
+    private static bool Equivalent(Rule a, Rule b) => (!a.HasFilter && !b.HasFilter)
+        || (a.HasFilter && b.HasFilter && a.Exclude == b.Exclude
+            && a.Items!.ToHashSet().SetEquals(b.Items!));
 
     private List<Hop> Path(End source, End target)
     {

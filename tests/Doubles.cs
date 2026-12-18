@@ -3,7 +3,7 @@ using StardewValley.Inventories;
 namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
-    internal class Item { public string QualifiedItemId = ""; public int Stack; public Item getOne() => new Item { Stack = 1, QualifiedItemId = QualifiedItemId }; }
+    internal class Item { public string QualifiedItemId = ""; public int Stack, Quality; public Item getOne() => new Item { Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
     internal class Object : Item
     {
         public static Inventory? autoLoadFrom;
@@ -13,22 +13,28 @@ namespace StardewValley
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
-        public int Cost = 1;
+        public int Cost = 1, Fuel;
+        public bool ThrowOnLoad;
         public string? Loaded;
         public bool AttemptAutoLoad(Inventory items, object farmer)
         {
             Loads++;
-            if (!LoadSucceeds || items.Count == 0 || items[0].Stack < Cost) return false;
-            Loaded = items[0].QualifiedItemId;
-            items[0].Stack -= Cost;
-            if (items[0].Stack == 0) items.RemoveAt(0);
-            return true;
+            autoLoadFrom = items;
+            if (ThrowOnLoad) throw new InvalidOperationException("loader");
+            return items.Count > 0 && Load(items, items[0]);
         }
         public bool performObjectDropInAction(Item item, bool probe, object farmer, bool show)
+            => Load(autoLoadFrom!, item);
+
+        private bool Load(Inventory items, Item item)
         {
-            if (!LoadSucceeds) return false;
+            if (!LoadSucceeds || item.Stack < Cost) return false;
+            var coal = items.FirstOrDefault(i => i != item && i.QualifiedItemId == "(O)382");
+            if (Fuel > 0 && (coal == null || coal.Stack < Fuel)) return false;
             Loaded = item.QualifiedItemId;
-            autoLoadFrom!.Remove(item);
+            item.Stack -= Cost;
+            if (item.Stack == 0) items.Remove(item);
+            if (Fuel > 0 && (coal!.Stack -= Fuel) == 0) items.Remove(coal);
             return true;
         }
         public Data GetMachineData() => new();
@@ -52,10 +58,13 @@ namespace StardewValley.Objects
     internal class Chest : Object
     {
         public int Space, Stored;
-        public string? Received;
+        public string? Received, Reject;
+        public Item? Last;
         public Inventory Items = new();
         public Item? addItem(Item item)
         {
+            if (Reject != null && item.QualifiedItemId == Reject) return item;
+            Last = item;
             int amount = Math.Min(Space - Stored, item.Stack);
             if (amount > 0) Received = item.QualifiedItemId;
             Stored += amount;

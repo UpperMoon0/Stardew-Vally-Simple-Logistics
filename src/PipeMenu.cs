@@ -92,14 +92,24 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         Center();
     }
 
+    // Hit tests and drawing share one 752 x 550 design space.
+    private float zoom;
+    private Rectangle Screen(Rectangle r) => new(xPositionOnScreen + (int)(r.X * zoom),
+        yPositionOnScreen + (int)(r.Y * zoom), Math.Max(1,(int)(r.Right * zoom) - (int)(r.X * zoom)),
+        Math.Max(1,(int)(r.Bottom * zoom) - (int)(r.Y * zoom)));
+
     private void Center()
     {
-        xPositionOnScreen = (Game1.uiViewport.Width - W) / 2;
-        yPositionOnScreen = (Game1.uiViewport.Height - H) / 2;
+        var view = Game1.uiViewport;
+        zoom = Math.Min(1f, Math.Min(Math.Max(1,view.Width) / (float)W, Math.Max(1,view.Height) / (float)H));
+        width = (int)(W * zoom);
+        height = (int)(H * zoom);
+        xPositionOnScreen = (view.Width - width) / 2;
+        yPositionOnScreen = (view.Height - height) / 2;
     }
 
     public override void gameWindowSizeChanged(Rectangle oldBounds, Rectangle newBounds) => Center();
-    private Rectangle Box(int x, int y, int w, int h) => new(xPositionOnScreen + x, yPositionOnScreen + y, w, h);
+    private Rectangle Box(int x, int y, int w, int h) => new(x, y, w, h);
     private Rectangle Cancel => Box(416, 469, 140, 48);
     private Rectangle Save => Box(568, 469, 144, 48);
     private Rectangle Mode(Port port)
@@ -178,7 +188,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
-        if (Cancel.Contains(x,y))
+        if (Screen(Cancel).Contains(x,y))
         {
             if (slot >= 0) ClosePicker();
             else exitThisMenu();
@@ -186,33 +196,33 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         }
         if (slot >= 0)
         {
-            if (Save.Contains(x,y)) ClosePicker();
-            else if (Search.Contains(x,y) || Clear.Contains(x,y))
+            if (Screen(Save).Contains(x,y)) ClosePicker();
+            else if (Screen(Search).Contains(x,y) || Screen(Clear).Contains(x,y))
             {
-                if (Clear.Contains(x,y)) Filter("");
+                if (Screen(Clear).Contains(x,y)) Filter("");
                 Game1.keyboardDispatcher.Subscriber = this;
             }
-            else if (Back.Contains(x,y)) page = Math.Max(0, page - 1);
-            else if (Next.Contains(x,y)) page = Math.Min(Pages - 1, page + 1);
+            else if (Screen(Back).Contains(x,y)) page = Math.Max(0, page - 1);
+            else if (Screen(Next).Contains(x,y)) page = Math.Min(Pages - 1, page + 1);
             else
                 for (int i = 0; i < PageSize && page * PageSize + i < results.Count; i++)
-                    if (Choice(i).Contains(x,y))
+                    if (Screen(Choice(i)).Contains(x,y))
                     {
                         Pick(page * PageSize + i);
                         break;
                     }
             return;
         }
-        if (Save.Contains(x,y)) { save(draft); exitThisMenu(); return; }
-        if (Bridge.Contains(x,y) || Junction.Contains(x,y))
+        if (Screen(Save).Contains(x,y)) { save(draft); exitThisMenu(); return; }
+        if (Screen(Bridge).Contains(x,y) || Screen(Junction).Contains(x,y))
         {
-            draft = draft with { Bridge = Bridge.Contains(x,y) };
+            draft = draft with { Bridge = Screen(Bridge).Contains(x,y) };
             RefreshShape();
         }
         foreach (var side in Ports.Sides)
-            if (Face(side).Contains(x,y)) selected = side;
+            if (Screen(Face(side)).Contains(x,y)) selected = side;
         foreach (var mode in Modes)
-            if (Mode(mode).Contains(x,y))
+            if (Screen(Mode(mode)).Contains(x,y))
             {
                 draft = draft.Set(selected, mode);
                 RefreshShape();
@@ -221,10 +231,10 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         if (Endpoint)
         {
             for (int p = -1; p <= 1; p++)
-                if (Priority(p).Contains(x,y)) SetRule(Rule with { Priority = p });
-            if (Allow.Contains(x,y) || Block.Contains(x,y)) SetRule(Rule with { Exclude = Block.Contains(x,y) });
+                if (Screen(Priority(p)).Contains(x,y)) SetRule(Rule with { Priority = p });
+            if (Screen(Allow).Contains(x,y) || Screen(Block).Contains(x,y)) SetRule(Rule with { Exclude = Screen(Block).Contains(x,y) });
             for (int i = 0; i < Rule.Slots; i++)
-                if (Slot(i).Contains(x,y)) {
+                if (Screen(Slot(i)).Contains(x,y)) {
                     slot = i;
                     Filter("");
                     Game1.keyboardDispatcher.Subscriber = this;
@@ -238,7 +248,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         if (slot >= 0) { ClosePicker(); return; }
         if (!Endpoint) return;
         for (int i = 0; i < Rule.Slots; i++)
-            if (Slot(i).Contains(x,y)) SetRule(Rule.Change(i, null));
+            if (Screen(Slot(i)).Contains(x,y)) SetRule(Rule.Change(i, null));
     }
 
     public override void receiveKeyPress(Keys key)
@@ -252,31 +262,33 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         else exitThisMenu();
     }
 
-    private static bool Over(Rectangle r) => r.Contains(Game1.getMouseX(),Game1.getMouseY());
-    private static void Fill(SpriteBatch b, Rectangle r, Color color) => b.Draw(Game1.staminaRect, r, color);
-    private static void Panel(SpriteBatch b, Rectangle r, bool active = false)
+    private bool Over(Rectangle r) => Screen(r).Contains(Game1.getMouseX(),Game1.getMouseY());
+    private void Fill(SpriteBatch b, Rectangle r, Color color) => b.Draw(Game1.staminaRect, Screen(r), color);
+    private void Panel(SpriteBatch b, Rectangle r, bool active = false)
     {
         Fill(b, r, Over(r) ? Color.White : Brown);
         r.Inflate(-3,-3);
         Fill(b, r, active ? Green : Cream);
     }
 
-    private static void Button(SpriteBatch b, Rectangle r, string text, bool active = false)
+    private void Button(SpriteBatch b, Rectangle r, string text, bool active = false)
     {
         Panel(b, r, active);
         Label(b, r, text, active ? Color.White : Brown);
     }
 
-    private static void Label(SpriteBatch b, Rectangle r, string text, Color color, SpriteFont? font = null)
+    private void Label(SpriteBatch b, Rectangle r, string text, Color color, SpriteFont? font = null)
     {
         font ??= Game1.smallFont;
         var size = font.MeasureString(text);
         float scale = Math.Min(1f, (r.Width - 8) / Math.Max(1,size.X));
+        r = Screen(r);
+        scale *= zoom;
         var pos = new Vector2(r.Center.X, r.Center.Y) - size * (scale / 2);
         b.DrawString(font, text, pos, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 1f);
     }
 
-    private static void Glyph(SpriteBatch b, Point at, Port mode, Side side, Color color, bool receive = false)
+    private void Glyph(SpriteBatch b, Point at, Port mode, Side side, Color color, bool receive = false)
     {
         var (dx, dy) = Pipe.Offset(side);
         if (mode == Port.Pull) { dx = -dx; dy = -dy; }
@@ -292,13 +304,13 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
 
     public override void draw(SpriteBatch b)
     {
-        Fill(b, new Rectangle(0,0,Game1.uiViewport.Width,Game1.uiViewport.Height), Color.Black * .45f);
-        drawTextureBox(b, xPositionOnScreen,yPositionOnScreen,W,H,Color.White);
+        b.Draw(Game1.staminaRect, new Rectangle(0,0,Game1.uiViewport.Width,Game1.uiViewport.Height), Color.Black * .45f);
+        drawTextureBox(b, xPositionOnScreen,yPositionOnScreen,width,height,Color.White);
         Label(b,Box(35,24,680,42),"Transfer Pipe",Brown,Game1.dialogueFont);
         Fill(b,Box(340,77,3,352),new Color(176,104,53));
         Fill(b,Box(36,450,680,3),new Color(176,104,53));
         string hint = "Select a neighbor to edit its side.";
-        tube?.Invoke(b,Box(122,155,124,124),shape);
+        tube?.Invoke(b,Screen(Box(122,155,124,124)),shape);
         foreach (var side in Ports.Sides)
         {
             var r = Face(side);
@@ -307,7 +319,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             Panel(b,r,active);
             if (neighbors.TryGetValue(side,out string? id))
             {
-                item?.Invoke(b,id,new Rectangle(r.X+18,r.Y+7,46,46));
+                item?.Invoke(b,id,Screen(new Rectangle(r.X+18,r.Y+7,46,46)));
                 if (Over(r)) hint = $"{side}   {name(id)}   ({Status(side)})";
             }
             else Label(b,new Rectangle(r.X,r.Y+10,82,34),side.ToString(),active ? Color.White : Brown);
@@ -328,7 +340,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             var r = crossing ? Bridge : Junction;
             bool active = draft.Bridge == crossing;
             Panel(b,r,active);
-            tube?.Invoke(b,new Rectangle(r.X+7,r.Y+9,38,38),new Ports { Bridge = crossing });
+            tube?.Invoke(b,Screen(new Rectangle(r.X+7,r.Y+9,38,38)),new Ports { Bridge = crossing });
             Label(b,new Rectangle(r.X+45,r.Y,r.Width-49,r.Height),crossing ? "Bridge" : "Junction",active ? Color.White : Brown);
             if (Over(r)) hint = crossing ? "Cross two lines without mixing." : "Join all connected sides.";
         }
@@ -347,7 +359,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 Panel(b,r);
                 if (index >= results.Count) continue;
                 var id = results[index];
-                item?.Invoke(b,id,new Rectangle(r.X+10,r.Y+6,46,46));
+                item?.Invoke(b,id,Screen(new Rectangle(r.X+10,r.Y+6,46,46)));
                 if (Over(r)) hint = name(id);
             }
             if (results.Count == 0) Label(b,Box(355,209,359,64),query.Length == 0 ? "Type to search the item catalog." : "No matching items.",Brown);
@@ -395,7 +407,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                     var r = Slot(i);
                     Panel(b,r);
                     var sample = Rule.Items?.ElementAtOrDefault(i);
-                    if (sample != null) item?.Invoke(b,sample,new Rectangle(r.X+9,r.Y+7,48,48));
+                    if (sample != null) item?.Invoke(b,sample,Screen(new Rectangle(r.X+9,r.Y+7,48,48)));
                     else Label(b,r,"+",Brown);
                     if (Over(r)) hint = sample == null ? "Click to choose an item sample." : name(sample)+"   Right-click to remove";
                 }

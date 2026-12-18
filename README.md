@@ -1,4 +1,4 @@
-# NsTut Automation 0.7.4
+# NsTut Automation 0.7.5
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
@@ -24,7 +24,7 @@ Saved Send sides become Auto with the same filters and priority. Previously neut
 
 Select a chest or machine on a **Pull** or **Receive** side in the diagram. The arrow points in the direction items travel. Rules belong to that side and stay saved if you switch its mode.
 
-1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Within a priority level, the next turn starts after the last successful inventory. A failed check keeps the same starting position.
+1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Within each priority level, sources still waiting go first on the next check. Successful sources move to the back together, so a separate stone delivery cannot reset the turn of two wood sources competing for space.
 2. Choose **Allow** to pass only listed items or **Block** to reject listed items. Empty lists pass everything.
 3. Click **+** and start typing a name or item ID. Search includes the object catalog, even items you do not have. Press Enter to select the first match on the current page. Click X to clear the search and show samples from adjacent chests, machine outputs and your backpack. The picker copies the type without moving the item. Use Prev and Next to page, click a filled slot to replace its sample or right-click to remove it. You can list five types per side. Esc closes the picker first.
 4. Save the pipe. The Pull and Receive filters must both allow the primary item. Quality and flavor variants sharing a qualified item ID match together. A recipe can also consume required fuel from its source chest.
@@ -55,7 +55,7 @@ Change `TransferIntervalMs` in `Mods/NsTut.Automation/config.json` and restart t
 
 Locations with pipes cache their connections, endpoint groups and frequently used animation paths. Placement, removal and configuration changes invalidate the layout. An idle group backs off to a one-second retry at default speed. Chest changes wake affected groups for the next check. Long routes transfer immediately and display a traveling pulse independently of the schedule.
 
-Round-robin order rotates within each priority tier, skipping full chests, busy machines and incompatible pairs. Rotation resets on reload. Each successful transfer follows a shortest path. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
+After a successful delivery, the next destination in that priority tier gets first chance. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
 
 - Chest to chest moves one item from the first eligible slot that fits. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
@@ -68,6 +68,8 @@ Use regular or big wood and stone chests. Supported machines are kegs, preserves
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
 ## Troubleshooting
+
+- **All sides closed after loading.** A missing rules record is valid for older pipes. A present record must have four directions with Priority, Exclude and Items on each. Unknown, duplicate, incomplete or invalid fields disable the pipe. Review the sides and filters before saving a fresh configuration.
 
 - **Inactive port or red collar.** Pull needs a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
 - **Connected but idle.** Confirm at least one Pull has items or finished goods and a different destination has space. Hover to check Receive arrows. Inspect both ends of a Separate link for Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
@@ -91,8 +93,17 @@ dotnet build src -c Release -p:EnableModDeploy=true '-p:GamePath=D:\SteamLibrary
 
 The tests exercise filters, priority fallback, direct handoffs, timing, idle wakeup, menus, topology, pixel data, pulse paths and simulated storage and machine calls. The cached-route microbenchmark excludes rendering and real game inventory costs. Test in a disposable save before relying on a production setup.
 
+## Optional SMAPI integration checks
+
+Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, furnace fuel, kiln, chipper and cask behavior. It does not load a farm. The test mod is excluded from the release ZIP.
+
 ## Gameplay checks
 
 1. Connect an ore chest to a furnace. Use a separate line from the furnace to an output chest. Verify fuel consumption, blocked output and recovery.
 2. Cross a wood line and a stone line on a Bridge. Confirm the outputs stay separate. Close one side and confirm the other line continues.
 3. Switch to Junction. Verify output rotation and recovery after freeing a full chest. Save and reload to check the selected sides and mode.
+
+4. Place straight pipes and a bridge on flooring. Walk across both in four directions. Confirm boots draw above the pipe and the pipe above the floor. Open the editor, pick up a pipe with a tool and check the adjacent links retract. Check nearby chests still block movement.
+5. Set each side to Pull in turn. Verify the brass chevron points inward without hovering, a red collar appears when the source is removed, and replacing it restores the brass collar. Check Receive arrows only appear on hover.
+6. Increase UI scale and resize with the picker open. Check long localized names, search focus, Cancel, right-click removal and Save at the smallest usable window.
+7. Move a chest, change locations, save and reload. Check that routes follow the new chest position and that no old pulse or transfer persists after returning to the title screen and loading another farm.

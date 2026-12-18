@@ -22,51 +22,6 @@ public sealed class ModEntry : Mod
     private TransferClock clock = null!;
     private bool reindex;
 
-    private sealed class Layout
-    {
-        public Network? Map;
-        public readonly Network.Rotation Rotation = new();
-        public readonly Dictionary<Vector2, List<(Pipe Flow, float Progress)>> Pulses = new();
-        private readonly List<(List<Network.Hop> Path, long Start)> journeys = new();
-        private readonly List<Vector2> lit = new();
-
-        public void Reset()
-        {
-            Map = null;
-            Pulses.Clear();
-            journeys.Clear();
-            lit.Clear();
-        }
-
-        public void Animate(List<Network.Hop> path)
-        {
-            if (journeys.Count < 256) journeys.Add((path, Environment.TickCount64));
-        }
-
-        // One bead per transfer, independent of route length. Reuse the per-tile lists.
-        public void Advance(long now)
-        {
-            foreach (var tile in lit) Pulses[tile].Clear();
-            lit.Clear();
-            for (int i = journeys.Count - 1; i >= 0; i--)
-            {
-                var (path, start) = journeys[i];
-                int duration = Math.Min(1200, 220 * path.Count);
-                float progress = (now - start) / (float)duration;
-                if (progress >= 1)
-                {
-                    journeys.RemoveAt(i);
-                    continue;
-                }
-                float position = Math.Max(0, progress) * path.Count;
-                var hop = path[Math.Min((int)position, path.Count - 1)];
-                if (!Pulses.TryGetValue(hop.Tile, out var events)) Pulses[hop.Tile] = events = new();
-                if (events.Count == 0) lit.Add(hop.Tile);
-                events.Add((hop.Flow, position - (int)position));
-            }
-        }
-    }
-
     private static Network Scan(GameLocation location) => new(
         location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, Settings(pair.Value))),
         tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null);
