@@ -36,6 +36,7 @@ internal sealed class Network
     private sealed record Group(Tier[] Sources, Tier[] Targets, Lane Key)
     {
         public readonly HashSet<Vector2> Served = new();
+        public readonly HashSet<Vector2> Faulted = new();
         public int Misses;
         public long RetryAt;
     }
@@ -173,12 +174,15 @@ internal sealed class Network
         }
     }
 
+    public Action<Vector2, Exception>? ReportFailure { get; set; }
+
     public void Run(Rotation rotation, Action<List<Hop>>? pulse, long now = 0, int interval = 0)
     {
         foreach (var group in groups)
         {
             if (now < group.RetryAt) continue;
             group.Served.Clear();
+            group.Faulted.Clear();
             foreach (var tier in group.Sources)
             {
                 var sources = tier.Entries;
@@ -187,21 +191,36 @@ internal sealed class Network
                 // every winner, even when unrelated destinations are always free.
                 if (!rotation.Order.TryGetValue(key, out var order) || order.Length != sources.Length)
                     rotation.Order[key] = order = Enumerable.Range(0, sources.Length).ToArray();
-                int waiting = 0;
+                rotation.Waiting.Clear();
                 rotation.Winners.Clear();
                 foreach (int index in order)
                 {
                     var routes = sources[index];
                     var source = routes[0].Main;
-                    if (!group.Served.Contains(source.Tile) && ReferenceEquals(lookup(source.Tile), source.Item)
-                        && Production.CanSupply(source.Item) && Dispatch(group, routes, rotation, pulse))
+                    bool moved = false;
+                    try
+                    {
+                        moved = !group.Served.Contains(source.Tile) && !group.Faulted.Contains(source.Tile)
+                            && ReferenceEquals(lookup(source.Tile), source.Item) && Production.CanSupply(source.Item)
+                            && Dispatch(group, routes, rotation, pulse);
+                    }
+                    catch (Exception error)
+                    {
+                        // A loader may already have consumed items. Never try another
+                        // destination or priority for this source during this check.
+                        group.Faulted.Add(source.Tile);
+                        ReportFailure?.Invoke(source.Tile, error);
+                    }
+                    if (moved)
                     {
                         group.Served.Add(source.Tile);
                         rotation.Winners.Add(index);
                     }
-                    else order[waiting++] = index;
+                    else rotation.Waiting.Add(index);
                 }
-                rotation.Winners.CopyTo(order, waiting);
+                // Commit only after traversal. An interrupted pass leaves a valid permutation.
+                rotation.Waiting.AddRange(rotation.Winners);
+                rotation.Waiting.CopyTo(order);
             }
             if (group.Served.Count != 0)
             {
@@ -222,14 +241,20 @@ internal sealed class Network
         {
             var targets = tier.Entries;
             var key = (group.Key, tier.Priority);
-            int first = rotation.Destination.GetValueOrDefault(key) % targets.Length;
-            for (int i = 0; i < targets.Length; i++)
+            if (!rotation.Destination.TryGetValue(key, out var order) || order.Count != targets.Length)
+                rotation.Destination[key] = order = new LinkedList<int>(Enumerable.Range(0, targets.Length));
+            for (var node = order.First; node != null; node = node.Next)
             {
-                int index = (first + i) % targets.Length;
-                var exits = targets[index];
+                var exits = targets[node.Value];
                 if (!ReferenceEquals(lookup(exits[0].Main.Tile), exits[0].Main.Item)) continue;
                 if (!TryPair(routes, exits, pulse)) continue;
-                rotation.Destination[key] = (index + 1) % targets.Length;
+                // Move only the successful destination. Skipped chests retain their
+                // relative order across unrelated deliveries, without per-item state.
+                if (node.Next != null)
+                {
+                    order.Remove(node);
+                    order.AddLast(node);
+                }
                 return true;
             }
         }
@@ -291,8 +316,8 @@ internal sealed class Network
     internal sealed class Rotation
     {
         internal readonly Dictionary<(Lane, int), int[]> Order = new();
-        internal readonly List<int> Winners = new();
-        internal readonly Dictionary<(Lane, int), int> Destination = new();
+        internal readonly List<int> Waiting = new(), Winners = new();
+        internal readonly Dictionary<(Lane, int), LinkedList<int>> Destination = new();
     }
 
     // Equivalent connections differ only in the route used for the pulse.

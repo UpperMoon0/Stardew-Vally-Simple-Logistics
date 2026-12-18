@@ -1,4 +1,4 @@
-# NsTut Automation 0.7.6
+# NsTut Automation 0.7.7
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
@@ -55,7 +55,7 @@ Change `TransferIntervalMs` in `Mods/NsTut.Automation/config.json` and restart t
 
 Locations with pipes cache their connections, endpoint groups and frequently used animation paths. Placement, removal and configuration changes invalidate the layout. An idle group backs off to a one-second retry at default speed. Chest changes wake affected groups for the next check. Long routes transfer immediately and display a traveling pulse independently of the schedule.
 
-After a successful delivery, the next destination in that priority tier gets first chance. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
+Within a priority tier, only the destination that accepted a delivery moves to the back of the queue. Skipped destinations keep their relative order. For example, deliveries to a stone chest leave two wood chests free to alternate. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
 
 - Chest to chest moves one item from the first eligible slot that fits. For the chosen pair of chests, equal-priority Pull and Receive alternatives are checked together in slot order. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
@@ -68,6 +68,8 @@ Use regular or big wood and stone chests. Supported machines are kegs, preserves
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
 ## Troubleshooting
+
+- **Machine errors in the SMAPI log.** If a transfer throws an exception, the network skips that source for the rest of the check, including lower priorities. Other sources and independent networks continue. The log identifies the location and source tile. A machine may already have consumed ingredients before throwing. Check its inventory and output before retrying manually. The scheduler cannot undo changes inside another mod.
 
 - **All sides closed after loading.** A missing rules record is valid for older pipes. A present record must have four directions with Priority, Exclude and Items on each. Unknown, duplicate, incomplete or invalid fields disable the pipe. Review the sides and filters before saving a fresh configuration.
 

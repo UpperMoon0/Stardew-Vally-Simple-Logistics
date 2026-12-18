@@ -22,14 +22,22 @@ public sealed class ModEntry : Mod
     private TransferClock clock = null!;
     private bool reindex;
 
+    private static IMonitor log = null!;
+
     private static Network Scan(GameLocation location) => new(
         location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, Settings(pair.Value))),
-        tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null);
+        tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null)
+    {
+        ReportFailure = (tile, error) => log.LogOnce(
+            $"Transfer failed in {location.NameOrUniqueName} from {tile}. Skipping this source for this check. {error}",
+            LogLevel.Error)
+    };
 
     private static Texture2D? sheet;
 
     public override void Entry(IModHelper helper)
     {
+        log = Monitor;
         var config = helper.ReadConfig<ModConfig>();
         clock = new TransferClock(config.TransferIntervalMs);
         config.TransferIntervalMs = clock.Interval;

@@ -14,7 +14,7 @@ namespace StardewValley
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
         public int Cost = 1, Fuel;
-        public bool ThrowOnLoad;
+        public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
         public bool AttemptAutoLoad(Inventory items, object farmer)
         {
@@ -35,6 +35,7 @@ namespace StardewValley
             item.Stack -= Cost;
             if (item.Stack == 0) items.Remove(item);
             if (Fuel > 0 && (coal!.Stack -= Fuel) == 0) items.Remove(coal);
+            if (ThrowAfterConsumption) throw new InvalidOperationException("after consumption");
             return true;
         }
         public Data GetMachineData() => new();
