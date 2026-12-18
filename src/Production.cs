@@ -107,17 +107,24 @@ internal static class Production
             var item = source.Items[i];
             if (item is null || item.Stack <= 0 || !Allowed(item, pull, send))
                 continue;
-            // Preserve the actual item for singletons with unique state.
-            var transfer = item.Stack == 1 ? item : item.getOne();
-            if (destination.addItem(transfer) is null)
-            {
-                if (ReferenceEquals(item, transfer))
-                    source.Items.RemoveAt(i);
-                else
-                    item.Stack--;
-                return true;
-            }
+            if (MoveSlot(source, destination, i)) return true;
             // Another eligible stack may still fit an existing destination stack.
+        }
+        return false;
+    }
+
+    internal static bool MoveSlot(Chest source, Chest destination, int i)
+    {
+        var item = source.Items[i];
+        // Preserve the actual item for singletons with unique state.
+        var transfer = item.Stack == 1 ? item : item.getOne();
+        if (destination.addItem(transfer) is null)
+        {
+            if (ReferenceEquals(item, transfer))
+                source.Items.RemoveAt(i);
+            else
+                item.Stack--;
+            return true;
         }
         return false;
     }

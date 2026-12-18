@@ -22,6 +22,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
     private readonly Dictionary<Side, string> neighbors;
     private readonly List<string> samples;
     private readonly Func<string, string> name;
+    private readonly Func<string,bool>? environmental;
     private readonly Func<IEnumerable<string>>? catalog;
     private List<string> results;
     private List<string>? index;
@@ -71,7 +72,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         List<string>? samples = null, Func<string,string>? name = null,
         Action<SpriteBatch,string,Rectangle>? item = null, Action<SpriteBatch,Rectangle,Ports>? tube = null,
         Func<IEnumerable<string>>? catalog = null, HashSet<Side>? pipeSides = null,
-        Func<Ports, Ports>? preview = null)
+        Func<Ports, Ports>? preview = null, Func<string,bool>? environmental = null)
         : base(0, 0, W, H)
     {
         draft = current;
@@ -80,6 +81,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         this.samples = samples ?? new();
         results = this.samples;
         this.catalog = catalog;
+        this.environmental = environmental;
         this.pipeSides = pipeSides ?? new();
         this.preview = preview;
         RefreshShape();
@@ -146,8 +148,11 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         index ??= samples.Concat(catalog?.Invoke() ?? Array.Empty<string>()).Distinct().ToList();
         results = index.Where(id => name(id).Contains(term, StringComparison.CurrentCultureIgnoreCase)
                 || id.Contains(term, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(id => name(id).Equals(term, StringComparison.CurrentCultureIgnoreCase))
+            .OrderByDescending(id => id.Equals(term, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(id => id.AsSpan(id.IndexOf(')') + 1).Equals(term.AsSpan(), StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(id => name(id).Equals(term, StringComparison.CurrentCultureIgnoreCase))
             .ThenByDescending(id => name(id).StartsWith(term, StringComparison.CurrentCultureIgnoreCase))
+            .ThenBy(id => environmental?.Invoke(id) == true)
             .ToList();
     }
 
@@ -360,7 +365,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 if (index >= results.Count) continue;
                 var id = results[index];
                 item?.Invoke(b,id,Screen(new Rectangle(r.X+10,r.Y+6,46,46)));
-                if (Over(r)) hint = name(id);
+                if (Over(r)) hint = $"{name(id)}  {id}";
             }
             if (results.Count == 0) Label(b,Box(355,209,359,64),query.Length == 0 ? "Type to search the item catalog." : "No matching items.",Brown);
             Button(b,Back,"Prev");
@@ -409,7 +414,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                     var sample = Rule.Items?.ElementAtOrDefault(i);
                     if (sample != null) item?.Invoke(b,sample,Screen(new Rectangle(r.X+9,r.Y+7,48,48)));
                     else Label(b,r,"+",Brown);
-                    if (Over(r)) hint = sample == null ? "Click to choose an item sample." : name(sample)+"   Right-click to remove";
+                    if (Over(r)) hint = sample == null ? "Click to choose an item sample." : $"{name(sample)}  {sample}   Right-click to remove";
                 }
             }
             else

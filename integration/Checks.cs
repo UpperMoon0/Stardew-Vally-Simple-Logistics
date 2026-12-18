@@ -68,6 +68,29 @@ public sealed class Checks : Mod
             batch.End();
         }
 
+        // Put a prefix collision in samples before the real catalog is indexed.
+        box.Items.Add(ItemRegistry.Create("(O)160"));
+        foreach (var (query, expected) in new[] {
+            (ItemRegistry.Create("(O)390").DisplayName, "(O)390"), ("16", "(O)16"), ("(O)16", "(O)16")
+        })
+        {
+            var picker = (IClickableMenu)create.Invoke(null,new object?[] {room,new Vector2(2,1),ports,null})!;
+            void Click(int x, int y) => picker.receiveLeftClick(picker.xPositionOnScreen + x*picker.width/752,
+                picker.yPositionOnScreen + y*picker.height/550, false);
+            Click(82,217);
+            Click(380,390);
+            var keyboard = Game1.keyboardDispatcher.Subscriber;
+            Require(ReferenceEquals(keyboard, picker), "Picker focus");
+            keyboard.RecieveTextInput(query);
+            keyboard.RecieveCommandInput((char)13);
+            var draft = picker.GetType().GetField("draft", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(picker)!;
+            var rules = draft.GetType().GetProperty("Rules")!.GetValue(draft)!;
+            var west = rules.GetType().GetProperty("West")!.GetValue(rules);
+            var ids = (string[]?)rule.GetProperty("Items")!.GetValue(west);
+            Require(ids?.Single() == expected && Game1.keyboardDispatcher.Subscriber != keyboard,
+                $"Expected {expected} for {query}");
+        }
+        box.Items.Clear();
         box.Items.Add(ItemRegistry.Create("(O)380",5));
         box.Items.Add(ItemRegistry.Create("(O)378",6));
         box.Items.Add(ItemRegistry.Create("(O)382",1));
@@ -75,7 +98,8 @@ public sealed class Checks : Mod
         Require(Move(box,furnace,copper) && furnace.heldObject.Value?.QualifiedItemId == "(O)334"
             && box.Items.Count == 2 && box.Items[0].Stack == 5 && box.Items[1].Stack == 1, "Furnace fuel and ore");
 
-        var chipper = (WoodChipper)Place(4,"211");
+        var chipper = new WoodChipper(new Vector2(4,1));
+        room.Objects.Add(new(4,1), chipper);
         var kiln = Place(5,"114");
         chipper.depositedItem.Value = ItemRegistry.Create<Obj>("(O)709");
         chipper.heldObject.Value = ItemRegistry.Create<Obj>("(O)388",14);

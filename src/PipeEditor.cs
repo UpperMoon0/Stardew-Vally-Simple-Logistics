@@ -72,6 +72,8 @@ internal static class PipeEditor
 
         return new PipeMenu(ports, save, neighbors, samples, Label, DrawItem,
             (batch, rect, shape) => batch.Draw(atlas, rect, PipeArt.Shape(shape), Color.White),
-            () => Game1.objectData.Keys.Select(id => "(O)" + id), pipeSides, Preview);
+            () => Game1.objectData.Keys.Select(id => "(O)" + id), pipeSides, Preview,
+            // Stardew uses category -999 for breakable stones and other debris.
+            id => ItemRegistry.GetData(id)?.Category == -999);
     }
 }

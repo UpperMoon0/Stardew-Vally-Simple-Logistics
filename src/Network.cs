@@ -228,19 +228,52 @@ internal sealed class Network
                 int index = (first + i) % targets.Length;
                 var exits = targets[index];
                 if (!ReferenceEquals(lookup(exits[0].Main.Tile), exits[0].Main.Item)) continue;
-                foreach (var entry in routes)
-                foreach (var exit in exits)
-                {
-                    var source = entry.Main;
-                    var target = exit.Main;
-                    if (!Production.TryMove(source.Item, target.Item, source.Rule, target.Rule)) continue;
-                    rotation.Destination[key] = (index + 1) % targets.Length;
-                    pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
-                    return true;
-                }
+                if (!TryPair(routes, exits, pulse)) continue;
+                rotation.Destination[key] = (index + 1) % targets.Length;
+                return true;
             }
         }
         return false;
+    }
+
+    private bool TryPair(Contact[] routes, Contact[] exits, Action<List<Hop>>? pulse)
+    {
+        var source = routes[0].Main.Item;
+        var target = exits[0].Main.Item;
+        if (ReferenceEquals(source, target)) return false;
+
+        // Equal-priority alternatives on the same chest form one set of eligible
+        // slots. Try each slot once, even if several connections accept it.
+        if ((routes.Length > 1 || exits.Length > 1) && source is Chest input && target is Chest output)
+        {
+            for (int i = 0; i < input.Items.Count; i++)
+            {
+                if (input.Items[i] is not { Stack: > 0 } item) continue;
+                var entry = Accepting(routes, item.QualifiedItemId);
+                if (entry == null) continue;
+                var exit = Accepting(exits, item.QualifiedItemId);
+                if (exit == null || !Production.MoveSlot(input, output, i)) continue;
+                pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
+                return true;
+            }
+            return false;
+        }
+
+        foreach (var entry in routes)
+        foreach (var exit in exits)
+        {
+            if (!Production.TryMove(source, target, entry.Main.Rule, exit.Main.Rule)) continue;
+            pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
+            return true;
+        }
+        return false;
+
+        static Contact? Accepting(Contact[] contacts, string id)
+        {
+            foreach (var contact in contacts)
+                if (contact.Main.Rule.Accepts(id)) return contact;
+            return null;
+        }
     }
 
     // Keep all filtered alternatives. A priority-only side cannot bypass a filter.

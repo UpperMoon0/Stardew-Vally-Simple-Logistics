@@ -218,6 +218,8 @@ internal static class NetworkTests
         a.Items.Add(new Item { QualifiedItemId = "(O)388", Stack = 1 });
         a.Items.Add(new Item { QualifiedItemId = "(O)390", Stack = 1 });
         Run();
+        check("alternative Receive filters preserve first eligible slot and pulse", b.Received == "(O)388"
+            && a.Items.Single().QualifiedItemId == "(O)390" && paths.Single().Count == 1);
         Run();
         check("both filtered routes to one chest work", b.Stored == 2 && a.Items.Count == 0);
 
@@ -234,6 +236,18 @@ internal static class NetworkTests
         check("multiple Pull tiers share one transfer budget", a.Stored == 1 && a.Received == "(O)388");
         Run();
         check("lower Pull tier remains usable", a.Stored == 2 && a.Received == "(O)390");
+
+        tiles[new(1,-1)] = link.Set(Side.West,Port.Pull) with
+            { Rules = new Routing(default,default,default,allowStone) };
+        tiles[Vector2.Zero] = tiles[Vector2.Zero] with { Rules = new Routing(allowWood,default,default,default) };
+        b.Items.Add(new Item { QualifiedItemId = "(O)388", Stack = 2 });
+        b.Items.Add(new Item { QualifiedItemId = "(O)390", Stack = 1 });
+        Run();
+        check("alternative Pull filters preserve slot order", a.Received == "(O)388" && b.Items[0].Stack == 1);
+        a.Reject = "(O)388";
+        Run();
+        check("alternative Pull skips rejected stack", a.Received == "(O)390" && b.Items.Count == 1
+            && b.Items[0].QualifiedItemId == "(O)388" && paths.Single().Count == 3);
 
         var chipper = new WoodChipper { QualifiedItemId = "(BC)211" };
         var kiln = new Placed { QualifiedItemId = "(BC)114", Cost = 10 };

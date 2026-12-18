@@ -130,6 +130,23 @@ internal static class ReviewChecks
             world.Values.Sum(box => box.Stored) == 128*12
             && world.Values.Sum(box => box.Items.Sum(i => i.Stack)) == 128*8);
 
+        foreach (var (term, expected) in new[] { ("16","(O)16"), ("(o)16","(O)16"), ("Stone","(O)390"),
+            ("(O)32","(O)32"), ("160","(O)160") })
+        {
+            Ports? result = null;
+            var picker = new PipeMenu(default,p => result=p,new() { [Side.North] = "chest" },
+                samples:new() { "(O)160", "(O)32" },
+                name:id => id switch { "(O)160" => "Angler", "(O)16" => "Wild Horseradish", _ => "Stone" },
+                catalog:() => new[] { "(O)32", "(O)34", "(O)390", "(O)16" },
+                environmental:id => id is "(O)32" or "(O)34");
+            void Click(int x,int y) => picker.receiveLeftClick(picker.xPositionOnScreen+x,picker.yPositionOnScreen+y);
+            Click(380,390);
+            picker.RecieveTextInput(term);
+            picker.RecieveCommandInput((char)13);
+            Click(631,495);
+            check($"Enter selects {expected} for {term}", result?.Rules.North.Items?.Single() == expected);
+        }
+
         var original = Game1.uiViewport;
         foreach (var view in new[] { new Rectangle(0,0,640,360), new Rectangle(0,0,480,540) })
         {

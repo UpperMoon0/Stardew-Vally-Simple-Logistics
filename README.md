@@ -1,4 +1,4 @@
-# NsTut Automation 0.7.5
+# NsTut Automation 0.7.6
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
@@ -26,7 +26,7 @@ Select a chest or machine on a **Pull** or **Receive** side in the diagram. The 
 
 1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Within each priority level, sources still waiting go first on the next check. Successful sources move to the back together, so a separate stone delivery cannot reset the turn of two wood sources competing for space.
 2. Choose **Allow** to pass only listed items or **Block** to reject listed items. Empty lists pass everything.
-3. Click **+** and start typing a name or item ID. Search includes the object catalog, even items you do not have. Press Enter to select the first match on the current page. Click X to clear the search and show samples from adjacent chests, machine outputs and your backpack. The picker copies the type without moving the item. Use Prev and Next to page, click a filled slot to replace its sample or right-click to remove it. You can list five types per side. Esc closes the picker first.
+3. Click **+** and start typing a name or item ID. Search includes the object catalog, even items you do not have. Exact IDs such as `16` or `(O)16` rank first. For duplicate names like Stone, inventory materials appear ahead of breakable nodes. Hover over a match to see its qualified ID. Press Enter to select the first match on the current page. Click X to clear the search and show samples from adjacent chests, machine outputs and your backpack. The picker copies the type without moving the item. Use Prev and Next to page, click a filled slot to replace its sample or right-click to remove it. You can list five types per side. Esc closes the picker first.
 4. Save the pipe. The Pull and Receive filters must both allow the primary item. Quality and flavor variants sharing a qualified item ID match together. A recipe can also consume required fuel from its source chest.
 
 For example, set a furnace's Receive side to High and allow copper ore. Set an overflow chest to Low. Keep coal with the ore and block coal on the overflow chest so it stays available for smelting. If the furnace cannot accept the recipe, another matching destination can receive the ore.
@@ -57,7 +57,7 @@ Locations with pipes cache their connections, endpoint groups and frequently use
 
 After a successful delivery, the next destination in that priority tier gets first chance. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
 
-- Chest to chest moves one item from the first eligible slot that fits. If every destination rejects it, the item waits.
+- Chest to chest moves one item from the first eligible slot that fits. For the chosen pair of chests, equal-priority Pull and Receive alternatives are checked together in slot order. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
 - Machine to chest takes finished goods only. Overflow stays in the machine.
 - Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. No other inventories contribute fuel or combine stacks during a direct handoff. Use a buffer chest for recipes that need multiple ingredients or several batches.
@@ -95,7 +95,7 @@ The tests exercise filters, priority fallback, direct handoffs, timing, idle wak
 
 ## Optional SMAPI integration checks
 
-Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, furnace fuel, kiln, chipper and cask behavior. It does not load a farm. The test mod is excluded from the release ZIP.
+Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior. It does not load a farm. The test mod is excluded from the release ZIP.
 
 ## Gameplay checks
 
