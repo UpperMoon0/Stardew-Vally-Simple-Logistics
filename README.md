@@ -8,6 +8,8 @@ Install the same build on the host and every farmhand's PC before loading the fa
 
 The host runs each network once using the host's transfer interval, even if the builder leaves. Open chests pause transfers involving that chest until the game releases its lock. Farmhands send edits to the host. If two players edit the same pipe, the first save wins. Reopen the editor if someone changed or replaced the pipe.
 
+To prevent duplicate harvests and lost ingredients under network delay, farmhands can manually load a machine if no complete route feeds it, and harvest if no complete route collects from it. Close the relevant pipe connections before overriding an automated direction or removing a machine. The host can interact directly.
+
 Animations are sent only to players in the location. Very busy networks may show fewer pulses than actual transfers.
 
 ## Build a line

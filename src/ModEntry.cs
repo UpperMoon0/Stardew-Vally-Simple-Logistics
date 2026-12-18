@@ -6,6 +6,7 @@ using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewModdingAPI.Utilities;
 using StardewValley;
+using StardewValley.Objects;
 using Placed = StardewValley.Object;
 
 namespace NsTut.Automation;
@@ -101,6 +102,18 @@ public sealed class ModEntry : Mod
         var harmony = new Harmony(ModManifest.UniqueID);
         harmony.Patch(AccessTools.Method(typeof(Placed), nameof(Placed.isPassable)),
             postfix: new HarmonyMethod(typeof(ModEntry), nameof(WalkOverPipe)));
+        // Vanilla harvest and insertion mutate the local farmer immediately.
+        // A farmhand can still see a previous machine state after a host tick.
+        foreach (var type in new[] { typeof(Placed), typeof(WoodChipper) })
+        {
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.checkForAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowHarvest)));
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performObjectDropInAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowInsertion)));
+        }
+        foreach (var type in new[] { typeof(Placed), typeof(Cask) })
+            harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performToolAction)),
+                prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowTool)));
         harmony.Patch(draw,
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawPipe)));
         var menuDraw = AccessTools.Method(typeof(Placed), nameof(Placed.drawInMenu),
@@ -116,6 +129,35 @@ public sealed class ModEntry : Mod
         };
         helper.Events.Input.ButtonPressed += Configure;
         helper.Events.GameLoop.UpdateTicked += Tick;
+    }
+
+    private static bool AllowHarvest(Placed __instance, Farmer __0, bool __1) =>
+        __1 || Context.IsMainPlayer || !__instance.readyForHarvest.Value || __0 != Game1.player
+        || AllowManual(__instance, true);
+
+    private static bool AllowInsertion(Placed __instance, bool __1, Farmer __2) =>
+        __1 || Context.IsMainPlayer || __2 != Game1.player || AllowManual(__instance, false);
+
+    private static bool AllowTool(Placed __instance, Tool __0) =>
+        Context.IsMainPlayer || __0 == null || !__0.isHeavyHitter() || __0 is StardewValley.Tools.MeleeWeapon
+        || __0.getLastFarmerToUse() != Game1.player
+        || (AllowManual(__instance, true) && AllowManual(__instance, false));
+
+    private static bool AllowManual(Placed machine, bool harvest)
+    {
+        if (!Context.IsWorldReady || !Production.Machine(machine) || machine.Location is not { } location)
+            return true;
+        var view = Layouts.GetOrCreateValue(location);
+        RefreshView(view);
+        var map = view.Map ??= ScanView(location, view);
+        if (!map.Automates(machine.TileLocation, harvest)) return true;
+        long now = Environment.TickCount64;
+        if (now >= view.NextNotice)
+        {
+            Game1.showRedMessage("Pipes are handling this machine. Close the pipe connection to use it by hand.");
+            view.NextNotice = now + 2000;
+        }
+        return false;
     }
 
     // Preserve the object's tile, interaction bounds and tool handling.

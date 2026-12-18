@@ -11,7 +11,7 @@ internal static class Production
     private static bool Storage(Placed obj) => obj is Chest &&
         obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
 
-    private static bool Machine(Placed obj) => obj.QualifiedItemId is
+    internal static bool Machine(Placed obj) => obj.QualifiedItemId is
         "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13"
         or "(BC)211" or "(BC)114" or "(BC)20" or "(BC)163";
 

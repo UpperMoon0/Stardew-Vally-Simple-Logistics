@@ -56,6 +56,18 @@ internal static class SharedChecks
         check("open output blocks harvest and alternate slot transfer", !Production.TryMove(kiln, b)
             && kiln.readyForHarvest.Value && !Production.MoveSlot(a, b, 0) && a.Items[0].Stack == 3);
         b.Locked = false;
+        var machineTile = new Vector2(1, 0);
+        Network Line(Ports modes) => new(new[] { (Vector2.Zero, modes) },
+            t => t == machineTile ? kiln : t == new Vector2(-1, 0) ? a : null);
+        var feed = Line(new Ports { West = Port.Pull });
+        var drain = Line(new Ports { East = Port.Pull });
+        check("farmhand can harvest a machine fed by pipes", feed.Automates(machineTile, false)
+            && !feed.Automates(machineTile, true));
+        check("farmhand can load a machine emptied by pipes", drain.Automates(machineTile, true)
+            && !drain.Automates(machineTile, false));
+        check("incomplete and disconnected lines allow manual use",
+            !Line(default).Automates(machineTile, false)
+            && !Line(new Ports { East = Port.Pull, West = Port.Closed }).Automates(machineTile, true));
         var product = kiln.heldObject.Value;
         var stock = new Chest { QualifiedItemId = "(BC)130", Space = 1 };
         check("harvest is staged before moving between network parents",
