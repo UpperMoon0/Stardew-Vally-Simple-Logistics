@@ -1,5 +1,5 @@
 pipeline {
-    agent { label 'ci-role-general && ci-windows-native && on-prem-1-windows-ci' }
+    agent { label 'ci-role-general && ci-windows-native' }
     options {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
