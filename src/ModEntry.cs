@@ -152,6 +152,12 @@ public sealed class ModEntry : Mod
         map.MissingPulls.TryGetValue(tile, out int missing);
         foreach (var side in Ports.Sides)
         {
+            if (PipeArt.Sleeve(side, visible[side]) is { } sleeve)
+            {
+                float neighborDepth = depth + Pipe.Offset(side).Y * 64 / 20000f;
+                __0.Draw(sheet, position + sleeve.Offset, sleeve.Source, Color.White * __3,
+                    0f, Vector2.Zero, 4f, SpriteEffects.None, neighborDepth);
+            }
             var marker = PipeArt.Marker(side, visible[side], missing, hover);
             if (marker.HasValue)
                 __0.Draw(sheet, position, marker, Color.White * __3,

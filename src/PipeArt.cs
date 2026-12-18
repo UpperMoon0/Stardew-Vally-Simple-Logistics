@@ -93,6 +93,18 @@ internal static class PipeArt
         return Joint(mask, visible.Bridge);
     }
 
+    // Continue the tube beneath an inset chest or machine sprite. Only the
+    // endpoint tile gets this short sleeve, never a closed or pipe-to-pipe edge.
+    public static (Rectangle Source, Vector2 Offset)? Sleeve(Side side, Port mode)
+    {
+        if (mode is not (Port.Pull or Port.Auto)) return null;
+        var (dx,dy) = Pipe.Offset(side);
+        var strip = Joint(dx == 0 ? 5 : 10, false);
+        if (dx == 0) strip.Height = 4;
+        else strip.Width = 4;
+        return (strip, new Vector2(dx < 0 ? -16 : dx * 64, dy < 0 ? -16 : dy * 64));
+    }
+
     private static float Rise(float x) => x < 4 ? 2 : x < 5 ? 1 : 0;
 
     // A tee is a union of tube sections. On bridges the raised horizontal
@@ -126,7 +138,11 @@ internal static class PipeArt
             {
                 bool useH = horizontal && h < 4;
                 bool useV = vertical && v < 4;
-                if (useH && (!useV || h < 3)) key = h >= 3 ? '#' : Shade(dy, 1, false);
+                // Merge highlights inside an open junction. Only a bridge
+                // should carry an uninterrupted edge across another run.
+                if (useH && useV && h < 3 && v < 3)
+                    key = Shade(Math.Abs(dx + 1.5f) < Math.Abs(dy + 1.5f) ? dx : dy, 1, false);
+                else if (useH && (!useV || h < 3)) key = h >= 3 ? '#' : Shade(dy, 1, false);
                 else if (useV) key = v >= 3 ? '#' : Shade(dx, 1, false);
             }
             sheet[(rect.Y + y) * Width + rect.X + x] = Ink(key);

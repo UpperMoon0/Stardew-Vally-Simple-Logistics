@@ -1,4 +1,4 @@
-# NsTut Automation 0.7.9
+# NsTut Automation 0.7.10
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
@@ -109,3 +109,21 @@ Build the separate test mod with `dotnet build integration -c Release` using the
 5. Set each side to Pull in turn. Verify the brass chevron points inward without hovering, a red collar appears when the source is removed, and replacing it restores the brass collar. Check Receive arrows only appear on hover.
 6. Increase UI scale and resize with the picker open. Check long localized names, search focus, Cancel, right-click removal and Save at the smallest usable window.
 7. Move a chest, change locations, save and reload. Check that routes follow the new chest position and that no old pulse or transfer persists after returning to the title screen and loading another farm.
+
+## Farm layouts
+
+Feed ore and coal from the red chest. Set Pull on each furnace's right side to collect bars in the blue chest.
+
+![Three furnaces in parallel](artwork/demo/smelting.png)
+
+A bridge keeps wood moving left to right and stone moving top to bottom without mixing.
+
+![Two independent routes](artwork/demo/bridge.png)
+
+Feed hardwood to the wood chipper. Pull wood into the charcoal kiln when there's enough for a batch, then pull coal into storage.
+
+![Chipper and kiln](artwork/demo/charcoal.png)
+
+Use a regular junction and three Receive filters to sort copper, iron and gold ore.
+
+![Ore sorter](artwork/demo/sorting.png)
