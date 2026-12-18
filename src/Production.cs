@@ -30,7 +30,7 @@ internal static class Production
         return false;
     }
 
-    private static bool Idle(Placed machine) => Machine(machine) && machine.heldObject.Value is null
+    internal static bool Idle(Placed machine) => Machine(machine) && machine.heldObject.Value is null
         && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0;
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
@@ -106,6 +106,152 @@ internal static class Production
         else return false;
 
         return Complete(source, product, before, remainder);
+    }
+
+    internal readonly record struct Supply(Placed Source, Item Item, int Route);
+
+    // Copies can be combined only when Stardew considers the two stacks
+    // interchangeable. Keep the original slot and route for every contribution.
+    private sealed class Batch
+    {
+        public readonly Inventory Items = new();
+        private readonly List<(Supply Supply, Item Copy, int Before)> parts = new();
+        private readonly Dictionary<string, List<Item>> stacks = new();
+        private readonly HashSet<Item> seen = new(ReferenceEqualityComparer.Instance);
+
+        private Item? privatePrimary;
+        private int primaryCount;
+
+        public void Add(Supply supply)
+        {
+            var item = supply.Item;
+            if (!seen.Add(item)) return;
+            if (!stacks.TryGetValue(item.QualifiedItemId, out var candidates))
+                stacks[item.QualifiedItemId] = candidates = new();
+            var copy = candidates.Find(c => c.canStackWith(item) && c.Stack <= int.MaxValue - item.Stack);
+            if (copy == null)
+            {
+                copy = item.getOne();
+                copy.Stack = item.Stack;
+                Items.Add(copy);
+                candidates.Add(copy);
+            }
+            else copy.Stack += item.Stack;
+            parts.Add((supply, copy, item.Stack));
+        }
+
+        // Vanilla lets a chest provide fuel for its own primary even when
+        // only the primary passes its filter. Never extend that exception
+        // to a chest which contributes no matching primary.
+        public Batch? WithLocalFuel(Item primary, Placed target, List<Supply> supplies)
+        {
+            var costs = target.GetMachineData()?.AdditionalConsumedItems;
+            if (costs == null || costs.Count == 0) return null;
+            foreach (var part in parts)
+            {
+                if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest) continue;
+                Batch? local = null;
+                foreach (var item in chest.Items)
+                {
+                    if (item is not { Stack: > 0 } || item.QualifiedItemId == primary.QualifiedItemId) continue;
+                    foreach (var cost in costs)
+                    {
+                        if (cost.ItemId != item.QualifiedItemId && cost.ItemId != item.ItemId) continue;
+                        if (local == null)
+                        {
+                            local = new Batch();
+                            // Keep primary stock in source order even when a
+                            // lower-priority supplier has the fuel.
+                            foreach (var candidate in parts)
+                                if (ReferenceEquals(candidate.Copy, primary)) local.Add(candidate.Supply);
+                            local.primaryCount = local.Items[0].Stack;
+                        }
+                        if (!seen.Contains(item))
+                            local.privatePrimary = part.Supply.Item;
+                        var route = part.Supply.Route;
+                        // An explicitly routed auxiliary uses its own arm.
+                        foreach (var allowed in supplies)
+                            if (ReferenceEquals(allowed.Item, item)) { route = allowed.Route; break; }
+                        local.Add(new(chest, item, route));
+                        break;
+                    }
+                }
+                if (local == null) continue;
+                foreach (var supply in supplies) local.Add(supply);
+                return local;
+            }
+            return null;
+        }
+
+        public void Commit(Dictionary<int,string> used)
+        {
+            // A loader can clear slots, compact them or throw after consuming
+            // ingredients. Attribute leftovers to the last contributors first.
+            var remaining = new Dictionary<Item,int>(ReferenceEqualityComparer.Instance);
+            foreach (var item in Items)
+                if (item != null) remaining[item] = item.Stack;
+            // Private (filtered) fuel is available only with a contribution
+            // from its own chest. Reserve one unit, respecting higher ranks
+            // for every other unit, and never charge a rejected primary.
+            bool reserve = privatePrimary != null && remaining.GetValueOrDefault(parts[0].Copy) < primaryCount;
+            Exception? failure = null;
+            for (int i = parts.Count - 1; i >= 0; i--)
+            {
+                var (supply, copy, count) = parts[i];
+                int available = remaining.GetValueOrDefault(copy);
+                int limit = reserve && ReferenceEquals(privatePrimary, supply.Item) ? count - 1 : count;
+                int left = Math.Min(limit, available);
+                remaining[copy] = available - left;
+                if (left == count) continue;
+                used[supply.Route] = supply.Item.QualifiedItemId;
+                if (left > 0) supply.Item.Stack = left;
+                if (supply.Source is Chest chest)
+                {
+                    // Route alternatives may enumerate different slots of one
+                    // chest out of order. Never remove a shifted neighbour.
+                    if (left == 0)
+                        for (int slot = 0; slot < chest.Items.Count; slot++)
+                            if (ReferenceEquals(chest.Items[slot], supply.Item))
+                            {
+                                chest.Items.RemoveAt(slot);
+                                break;
+                            }
+                }
+                else
+                {
+                    var product = (Placed)supply.Item;
+                    try { Complete(supply.Source, product, count, left > 0 ? product : null); }
+                    catch (Exception error) { failure ??= error; }
+                }
+            }
+            if (failure != null) throw failure;
+        }
+    }
+
+    internal static void LoadTogether(Placed target, List<Supply> supplies, Dictionary<int,string> used)
+    {
+        if (supplies.Count < 2 || !Idle(target)) return;
+        var batch = new Batch();
+        foreach (var supply in supplies) batch.Add(supply);
+        var previous = Placed.autoLoadFrom;
+        Batch attempted = batch;
+        try
+        {
+            for (int i = 0; i < batch.Items.Count; i++)
+            {
+                if (batch.Items[i] is not { Stack: > 0 } item) continue;
+                var local = batch.WithLocalFuel(item, target, supplies);
+                attempted = local ?? batch;
+                Placed.autoLoadFrom = attempted.Items;
+                var primary = local == null ? item : local.Items[0];
+                if (target.performObjectDropInAction(primary, false, Game1.player, false)) break;
+            }
+        }
+        finally
+        {
+            Placed.autoLoadFrom = previous;
+            attempted.Commit(used);
+        }
     }
 
     private static bool CommitStaged(Placed source, Placed product, int before, Inventory staging)

@@ -21,6 +21,12 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         _ => this
     };
 
+    // Closing a machine for manual removal must not leave its old filter
+    // on the next machine. Keep explicit closures and forced links intact.
+    public Ports Unplug(Side side) => this[side] == Port.Link ? this
+        : Set(side, this[side] == Port.Closed ? Port.Closed : Port.Auto)
+            with { Rules = Rules.Set(side, default) };
+
     public static int Bit(Side side) => 1 << ((int)side - 1);
 
     public static Side Opposite(Side side) => side switch

@@ -3,7 +3,7 @@ using StardewValley.Inventories;
 namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
-    internal class Item { public string QualifiedItemId = ""; public int Stack, Quality; public Item getOne() => new Item { Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
+    internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Item { Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
     internal class Object : Item
     {
         public static Inventory? autoLoadFrom;
@@ -28,7 +28,7 @@ namespace StardewValley
 
         private bool Load(Inventory items, Item item)
         {
-            if (!LoadSucceeds || item.Stack < Cost) return false;
+            if (!LoadSucceeds || item.Stack < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382")) return false;
             var coal = items.FirstOrDefault(i => i != item && i.QualifiedItemId == "(O)382");
             if (Fuel > 0 && (coal == null || coal.Stack < Fuel)) return false;
             Loaded = item.QualifiedItemId;
@@ -38,9 +38,10 @@ namespace StardewValley
             if (ThrowAfterConsumption) throw new InvalidOperationException("after consumption");
             return true;
         }
-        public Data GetMachineData() => new();
+        public Data GetMachineData() => new() { AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
     }
-    internal class Data { public object StatsToIncrementWhenHarvested => new(); }
+    internal class CostData { public string ItemId => "382"; }
+    internal class Data { public List<CostData>? AdditionalConsumedItems; public object StatsToIncrementWhenHarvested => new(); }
     internal static partial class Game1 { public static object player => new(); }
 }
 

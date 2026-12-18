@@ -360,3 +360,6 @@ ReviewChecks.Run(Check);
 DestinationReview.Run(Check);
 RoutingReview.Run(Check);
 NetworkTests.Run(Check);
+EndpointChecks.Run(Check);
+MarkerChecks.Run(Check);
+RecipeChecks.Run(Check);
