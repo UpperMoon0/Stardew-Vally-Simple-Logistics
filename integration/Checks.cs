@@ -111,8 +111,18 @@ public sealed class Checks : Mod
         Require(Move(chipper,box) && chipper.depositedItem.Value == null, "Chipper reset");
 
         var smelter = Place(8,"13");
-        var fire = ModType("Production").GetMethod("TryFire")!;
-        bool Fire() => (bool)fire.Invoke(null, new[] { box, kiln, smelter, copper, empty })!;
+        var load = ModType("Production").GetMethod("LoadTogether", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var supplyType = ModType("Production+Supply");
+        HashSet<int> Feed(Obj target, params (Obj Source, Item Item)[] parts)
+        {
+            var supplies = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(supplyType))!;
+            for (int i = 0; i < parts.Length; i++)
+                supplies.Add(Activator.CreateInstance(supplyType, parts[i].Source, parts[i].Item, 0, i));
+            var used = new HashSet<int>();
+            load.Invoke(null, new object[] { target, supplies, used });
+            return used;
+        }
+        bool Fire() => Feed(smelter, (kiln, kiln.heldObject.Value!), (box, box.Items[0])).Count == 2;
         kiln.readyForHarvest.Value = true;
         kiln.MinutesUntilReady = 0;
         box.Items.Clear();
@@ -122,6 +132,23 @@ public sealed class Checks : Mod
         Require(!Move(box,smelter) && Fire() && smelter.heldObject.Value?.QualifiedItemId == "(O)334"
             && box.Items[0]?.Stack == 1 && kiln.heldObject.Value == null && !kiln.readyForHarvest.Value,
             "Kiln and ore chest jointly fuel furnace");
+
+        var woodBox = new Chest(true);
+        woodBox.Items.Add(ItemRegistry.Create("(O)388", 4));
+        var woodBox2 = new Chest(true);
+        woodBox2.Items.Add(ItemRegistry.Create("(O)388", 8));
+        var secondKiln = Place(9,"114");
+        Require(Feed(secondKiln, (woodBox, woodBox.Items[0]), (woodBox2, woodBox2.Items[0])).Count == 2
+            && secondKiln.heldObject.Value?.QualifiedItemId == "(O)382" && woodBox.Items.CountItemStacks() == 0
+            && woodBox2.Items[0].Stack == 2, "Two partial wood stacks feed a kiln");
+        var furnace2 = Place(10,"13");
+        var fuelBox = new Chest(true);
+        fuelBox.Items.Add(ItemRegistry.Create("(O)382", 2));
+        var oreBox = new Chest(true);
+        oreBox.Items.Add(ItemRegistry.Create("(O)378", 4));
+        Require(Feed(furnace2, (box, box.Items[0]), (oreBox, oreBox.Items[0]), (fuelBox, fuelBox.Items[0])).Count == 3
+            && furnace2.heldObject.Value?.QualifiedItemId == "(O)334" && oreBox.Items.CountItemStacks() == 0
+            && box.Items.CountItemStacks() == 0 && fuelBox.Items[0].Stack == 1, "Two ore chests plus a fuel chest");
 
         // West chest removed, north already missing in an older save, east still attached.
         var entry = ModType("ModEntry");

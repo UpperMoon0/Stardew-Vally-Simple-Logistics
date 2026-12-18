@@ -249,7 +249,7 @@ public sealed class ModEntry : Mod
         if (!map.Visible.TryGetValue(tile, out var visible)) return true;
         sheet ??= Game1.content.Load<Texture2D>(PipeAssets.Texture);
         var position = Game1.GlobalToLocal(Game1.viewport, tile * 64);
-        // Ground layer, above flooring and below characters, including the markers.
+        // Ground layer, above flooring and below characters.
         float depth = (__2 * 64 + 4) / 20000f;
         bool hover = Context.IsPlayerFree && Game1.currentCursorTile == tile;
         var shape = PipeArt.Shape(visible);
@@ -265,12 +265,12 @@ public sealed class ModEntry : Mod
             }
             var marker = PipeArt.Marker(side, visible[side], missing, hover);
             if (!marker.HasValue) continue;
-            var offset = visible[side] == Port.Pull
-                ? PipeArt.PullOffset(side, side == Side.South
-                    && location.Objects.TryGetValue(Network.Next(tile, side), out var neighbor) && neighbor is Chest)
-                : Vector2.Zero;
-            __0.Draw(sheet, position + offset, marker, Color.White * __3,
-                0f, Vector2.Zero, 4f, SpriteEffects.None, depth + .000004f);
+            var (source, offset, markerDepth) = visible[side] == Port.Pull
+                ? PipeArt.PullFitting(side, visible, side == Side.South
+                    && location.Objects.TryGetValue(Network.Next(tile, side), out var neighbor) && neighbor is Chest, depth)
+                : (marker.Value, Vector2.Zero, depth + .000004f);
+            __0.Draw(sheet, position + offset, source, Color.White * __3,
+                0f, Vector2.Zero, 4f, SpriteEffects.None, markerDepth);
         }
 
         if (layout.Pulses.TryGetValue(tile, out var pulses))

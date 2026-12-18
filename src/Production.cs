@@ -108,57 +108,89 @@ internal static class Production
         return Complete(source, product, before, remainder);
     }
 
-    internal const string Coal = "(O)382";
+    internal readonly record struct Supply(Placed Source, Item Item, int Slot, int Route);
 
-    // A furnace must see both ingredients in one hopper inventory. Never
-    // attach live objects to a second NetRef or borrow from a farmer.
-    public static bool TryFire(Chest chest, Placed kiln, Placed furnace, Rule pull, Rule receive)
+    // Copies can be combined only when Stardew considers the two stacks
+    // interchangeable. Keep the original slot and route for every contribution.
+    private sealed class Batch
     {
-        if (Busy(chest) || furnace.QualifiedItemId != "(BC)13" || !Idle(furnace)
-            || kiln.QualifiedItemId != "(BC)114" || !kiln.readyForHarvest.Value
-            || kiln.heldObject.Value is not { QualifiedItemId: Coal, Stack: > 0 } coal) return false;
+        public readonly Inventory Items = new();
+        private readonly List<(Supply Supply, Item Copy, int Before)> parts = new();
+        private readonly Dictionary<string, List<Item>> stacks = new();
+        private readonly HashSet<Item> seen = new(ReferenceEqualityComparer.Instance);
 
-        for (int slot = 0; slot < chest.Items.Count; slot++)
+        public void Add(Supply supply)
         {
-            if (chest.Items[slot] is not { Stack: > 0 } item || item.QualifiedItemId == Coal
-                || !Allowed(item, pull, receive)) continue;
-            var primary = item.getOne();
-            int before = primary.Stack = item.Stack;
-            var staged = new Inventory { primary, coal.getOne() };
-            var previous = Placed.autoLoadFrom;
-            bool accepted;
-            int used = 0;
-            bool burned = false;
-            try
+            var item = supply.Item;
+            if (!seen.Add(item)) return;
+            if (!stacks.TryGetValue(item.QualifiedItemId, out var candidates))
+                stacks[item.QualifiedItemId] = candidates = new();
+            var copy = candidates.Find(c => c.canStackWith(item) && c.Stack <= int.MaxValue - item.Stack);
+            if (copy == null)
             {
-                Placed.autoLoadFrom = staged;
-                accepted = furnace.performObjectDropInAction(primary, false, Game1.player, false);
+                copy = item.getOne();
+                copy.Stack = item.Stack;
+                Items.Add(copy);
+                candidates.Add(copy);
             }
-            finally
-            {
-                Placed.autoLoadFrom = previous;
-                // Vanilla can clear a slot or compact it. Account by ID even
-                // when another mod throws after partial consumption.
-                used = before;
-                burned = true;
-                foreach (var left in staged)
-                {
-                    if (left == null) continue;
-                    if (left.QualifiedItemId == item.QualifiedItemId) used -= left.Stack;
-                    if (left.QualifiedItemId == Coal && left.Stack > 0) burned = false;
-                }
-                if (used >= before) chest.Items.RemoveAt(slot);
-                else if (used > 0) item.Stack -= used;
-                if (burned)
-                {
-                    int count = coal.Stack;
-                    if (count > 1) coal.Stack--;
-                    Complete(kiln, coal, count, count > 1 ? coal : null);
-                }
-            }
-            if (accepted || used > 0 || burned) return true;
+            else copy.Stack += item.Stack;
+            parts.Add((supply, copy, item.Stack));
         }
-        return false;
+
+        public void Commit(HashSet<int> used)
+        {
+            // A loader can clear slots, compact them or throw after consuming
+            // ingredients. Attribute leftovers to the last contributors first.
+            var remaining = new Dictionary<Item,int>(ReferenceEqualityComparer.Instance);
+            foreach (var item in Items)
+                if (item != null) remaining[item] = item.Stack;
+            Exception? failure = null;
+            for (int i = parts.Count - 1; i >= 0; i--)
+            {
+                var (supply, copy, count) = parts[i];
+                int available = remaining.GetValueOrDefault(copy);
+                int left = Math.Min(count, available);
+                remaining[copy] = available - left;
+                if (left == count) continue;
+                used.Add(supply.Route);
+                if (left > 0) supply.Item.Stack = left;
+                if (supply.Source is Chest chest)
+                {
+                    // Route alternatives may enumerate different slots of one
+                    // chest out of order. Never remove a shifted neighbour.
+                    if (left == 0) chest.Items.Remove(supply.Item);
+                }
+                else
+                {
+                    var product = (Placed)supply.Item;
+                    try { Complete(supply.Source, product, count, left > 0 ? product : null); }
+                    catch (Exception error) { failure ??= error; }
+                }
+            }
+            if (failure != null) throw failure;
+        }
+    }
+
+    internal static void LoadTogether(Placed target, List<Supply> supplies, HashSet<int> used)
+    {
+        if (supplies.Count < 2 || !Idle(target)) return;
+        var batch = new Batch();
+        foreach (var supply in supplies) batch.Add(supply);
+        var previous = Placed.autoLoadFrom;
+        try
+        {
+            Placed.autoLoadFrom = batch.Items;
+            // Only an actual recipe can consume an ingredient. A failed
+            // primary must not prevent a later item from starting the recipe.
+            for (int i = 0; i < batch.Items.Count; i++)
+                if (batch.Items[i] is { Stack: > 0 } item
+                    && target.performObjectDropInAction(item, false, Game1.player, false)) break;
+        }
+        finally
+        {
+            Placed.autoLoadFrom = previous;
+            batch.Commit(used);
+        }
     }
 
     private static bool CommitStaged(Placed source, Placed product, int before, Inventory staging)

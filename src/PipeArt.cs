@@ -70,6 +70,9 @@ internal static class PipeArt
                 sheet[(bounds.Y + y) * Width + bounds.X + x] =
                     Ink(Mark(new Vector2(x - 7.5f, y - 7.5f), Direction(side), mode));
         }
+        for (int y = 0; y < Fitting.Height; y++)
+        for (int x = 0; x < Fitting.Width; x++)
+            sheet[(Fitting.Y + y) * Width + Fitting.X + x] = Ink(FittingRows[y][x]);
         return sheet;
     }
 
@@ -83,6 +86,33 @@ internal static class PipeArt
         Side.South when chest => new(0, -24),
         _ => Vector2.Zero
     };
+
+    // Spare atlas cell following the twelve directional markers.
+    private static readonly Rectangle Fitting = new(13 * 16, 64, 8, 4);
+    private static readonly string[] FittingRows =
+    {
+        ".######.",
+        "#hhddyg#",
+        "#ydyydg#",
+        ".######."
+    };
+
+    // A tall machine south of a pipe hides its end. A chest also hides the
+    // only free section below a bend or crossing. Use a small brass fitting
+    // on the overhanging sprite in those cases, clear of the horizontal run.
+    public static (Rectangle Source, Vector2 Offset, float Depth) PullFitting(
+        Side side, Ports visible, bool chest, float depth)
+    {
+        var source = Arrow(side, Port.Pull);
+        if (side == Side.South && (!chest || visible.Bridge
+            || visible.East != Port.Closed || visible.West != Port.Closed))
+        {
+            // Four rows at the very end of the pipe, including the upward
+            // chevron. Render immediately above the adjacent object's base.
+            return (Fitting, new Vector2(16, 48), depth + 128f / 20000f);
+        }
+        return (source, PullOffset(side, chest), depth + .000004f);
+    }
 
     public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)
     {

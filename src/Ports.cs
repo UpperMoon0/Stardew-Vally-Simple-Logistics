@@ -21,9 +21,11 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         _ => this
     };
 
-    // Return an unplugged endpoint to the same state as a newly placed side.
-    public Ports Unplug(Side side) => this[side] is Port.Pull or Port.Auto
-        ? Set(side, Port.Auto) with { Rules = Rules.Set(side, default) } : this;
+    // Closing a machine for manual removal must not leave its old filter
+    // on the next machine. Keep explicit closures and forced links intact.
+    public Ports Unplug(Side side) => this[side] == Port.Link ? this
+        : Set(side, this[side] == Port.Closed ? Port.Closed : Port.Auto)
+            with { Rules = Rules.Set(side, default) };
 
     public static int Bit(Side side) => 1 << ((int)side - 1);
 

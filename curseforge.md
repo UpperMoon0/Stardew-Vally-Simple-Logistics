@@ -22,7 +22,9 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 
 Choose a chest or machine in the pipe editor. Use **Allow** or **Block** to filter up to five item types per side. Search by name or item ID. Both the Pull and Receive rules must allow the item. Give preferred destinations **High** priority and overflow storage **Low** priority.
 
-A junction joins open sides. A bridge keeps the two crossing lines separate. Removing a chest or machine resets that side and clears its filter and priority. A replacement starts on Receive. A red collar means the pipe cannot find a supported source.
+Multiple chests and finished machine outputs can supply a recipe together. For example, two wood chippers can feed one charcoal kiln. Run each source to the same machine and set each source to **Pull**. Only compatible stacks combine.
+
+A junction joins open sides. A bridge keeps the two crossing lines separate. Removing a chest or machine resets that side and clears its filter and priority. A replacement starts on Receive unless you explicitly closed that side. Closed sides stay closed. A red collar means the pipe cannot find a supported source.
 
 ## Play together
 

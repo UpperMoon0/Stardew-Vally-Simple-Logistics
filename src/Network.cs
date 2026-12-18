@@ -35,6 +35,7 @@ internal sealed class Network
 
     private sealed record Group(Tier[] Sources, Tier[] Targets, Lane Key)
     {
+        public readonly HashSet<Vector2> Waiting = new();
         public readonly HashSet<Vector2> Served = new();
         public readonly HashSet<Vector2> Faulted = new();
         public readonly HashSet<Vector2> Unreliable = new();
@@ -67,8 +68,13 @@ internal sealed class Network
         public long RetryAt;
     }
 
-    private sealed record FuelRoute(Group Group, Contact Kiln, Contact Furnace);
-    private readonly Dictionary<Vector2, List<FuelRoute>> fuels = new();
+    private readonly record struct Offer(Group Group, Contact[] Routes, Contact[] Exits, LinkedListNode<int> Node);
+    private readonly Dictionary<Vector2,List<Offer>> offers = new();
+    private readonly HashSet<(Contact[], Contact[])> tried = new();
+    private readonly HashSet<Vector2> loaded = new();
+    private readonly List<Production.Supply> supplies = new();
+    private readonly HashSet<int> used = new();
+    private readonly List<Group> active = new();
     private readonly List<Group> groups = new();
     private readonly Dictionary<Vector2, List<Group>> watchers = new();
     private readonly Dictionary<(Vector2 From, Vector2 To, Lane Entry, Lane Exit), List<Hop>> paths = new();
@@ -160,7 +166,7 @@ internal sealed class Network
             Visible.Add(tile, visible);
         }
         BuildGroups();
-        IndexFuelRoutes();
+
     }
 
     // Build components iteratively. A bridge contributes two independent vertices.
@@ -208,31 +214,6 @@ internal sealed class Network
         }
     }
 
-    // Each feed must reach the same furnace independently. Never join the
-    // networks themselves, even if they cross on a bridge.
-    private void IndexFuelRoutes()
-    {
-        foreach (var group in groups)
-        foreach (var tier in group.Targets)
-        foreach (var exits in tier.Entries)
-        {
-            if (exits[0].Main.Item.QualifiedItemId != "(BC)13") continue;
-            var exit = Array.Find(exits, e => e.Main.Rule.Accepts(Production.Coal));
-            if (exit == null) continue;
-            foreach (var inputs in group.Sources)
-            foreach (var routes in inputs.Entries)
-            {
-                if (routes[0].Main.Item.QualifiedItemId != "(BC)114") continue;
-                var kiln = Array.Find(routes, e => e.Main.Rule.Accepts(Production.Coal));
-                if (kiln == null) continue;
-                if (!fuels.TryGetValue(exit.Main.Tile, out var list)) fuels[exit.Main.Tile] = list = new();
-                list.Add(new(group, kiln, exit));
-            }
-        }
-        foreach (var list in fuels.Values)
-            list.Sort((a, b) => b.Kiln.Main.Rule.Priority.CompareTo(a.Kiln.Main.Rule.Priority));
-    }
-
     public void Wake(Vector2 tile)
     {
         if (!watchers.TryGetValue(tile, out var list)) return;
@@ -247,52 +228,68 @@ internal sealed class Network
 
     public void Run(Rotation rotation, Action<List<Hop>>? pulse, long now = 0, int interval = 0)
     {
-        foreach (var group in groups)
-        {
-            group.Served.Clear();
-            group.Faulted.Clear();
-        }
+        active.Clear();
+        loaded.Clear();
+        tried.Clear();
+        offers.Clear();
         foreach (var group in groups)
         {
             if (now < group.RetryAt) continue;
+            group.Served.Clear();
+            group.Faulted.Clear();
+            group.Waiting.Clear();
             group.StartCheck();
+            active.Add(group);
+        }
+
+        // Give every source its preferred destinations before trying overflow.
+        // A rejected single-stack load waits for other offers at that machine.
+        // Each deferral consumes a distinct route pair, bounding the loop.
+        bool first = true;
+        do
+        {
+            foreach (var group in active)
             foreach (var tier in group.Sources)
             {
                 var sources = tier.Entries;
                 var key = (group.Key, tier.Priority);
-                // Stable partition: unsuccessful sources keep their place ahead of
-                // every winner, even when unrelated destinations are always free.
                 if (!rotation.Order.TryGetValue(key, out var order) || order.Length != sources.Length)
                     rotation.Order[key] = order = Enumerable.Range(0, sources.Length).ToArray();
-                rotation.Waiting.Clear();
-                rotation.Winners.Clear();
                 foreach (int index in order)
                 {
                     var routes = sources[index];
                     var source = routes[0].Main;
-                    bool moved = false;
+                    if (group.Served.Contains(source.Tile) || group.Faulted.Contains(source.Tile)
+                        || group.Waiting.Contains(source.Tile)) continue;
                     try
                     {
-                        moved = !group.Served.Contains(source.Tile) && !group.Faulted.Contains(source.Tile)
-                            && PendingMachine?.Invoke(source.Tile) != true
-                            && ReferenceEquals(lookup(source.Tile), source.Item) && Production.CanSupply(source.Item)
-                            && Dispatch(group, routes, rotation, pulse);
+                        if (Available(source) && Dispatch(group, routes, rotation, pulse, first))
+                            group.Served.Add(source.Tile);
                     }
                     catch (Exception error)
                     {
-                        // A loader may already have consumed items. Never try another
-                        // destination or priority for this source during this check.
                         group.Faulted.Add(source.Tile);
                         ReportFailure?.Invoke(source.Tile, error);
                     }
-                    if (moved)
-                    {
-                        group.Served.Add(source.Tile);
-                        rotation.Winners.Add(index);
-                    }
-                    else rotation.Waiting.Add(index);
                 }
-                // Commit only after traversal. An interrupted pass leaves a valid permutation.
+            }
+            first = false;
+        } while (Resolve(pulse));
+
+        foreach (var group in active)
+        {
+            // Rotate after all contributions are known, including secondary
+            // ingredients consumed in a different network.
+            foreach (var tier in group.Sources)
+            {
+                var order = rotation.Order[(group.Key, tier.Priority)];
+                rotation.Waiting.Clear();
+                rotation.Winners.Clear();
+                foreach (int index in order)
+                {
+                    var tile = tier.Entries[index][0].Main.Tile;
+                    (group.Served.Contains(tile) ? rotation.Winners : rotation.Waiting).Add(index);
+                }
                 rotation.Waiting.AddRange(rotation.Winners);
                 rotation.Waiting.CopyTo(order);
             }
@@ -309,7 +306,7 @@ internal sealed class Network
         }
     }
 
-    private bool Dispatch(Group group, Contact[] routes, Rotation rotation, Action<List<Hop>>? pulse)
+    private bool Dispatch(Group group, Contact[] routes, Rotation rotation, Action<List<Hop>>? pulse, bool first)
     {
         int passes = group.HealthyFirst && group.Probe.HasValue ? 2 : 1;
         for (int pass = 0; pass < passes; pass++)
@@ -330,7 +327,17 @@ internal sealed class Network
                 if (!ReferenceEquals(lookup(target.Tile), target.Item) || Production.Busy(target.Item)) continue;
                 try
                 {
-                    if (!TryPair(routes, exits, pulse)) continue;
+                    if (loaded.Contains(target.Tile) || (!first && tried.Contains((routes, exits)))) continue;
+                    if (!TryPair(routes, exits, pulse))
+                    {
+                        if (!Production.Idle(target.Item) || ReferenceEquals(routes[0].Main.Item, target.Item)) continue;
+                        if (!offers.TryGetValue(target.Tile, out var list)) offers[target.Tile] = list = new();
+                        list.Add(new(group, routes, exits, node));
+                        group.Waiting.Add(routes[0].Main.Tile);
+                        tried.Add((routes, exits));
+                        return false;
+                    }
+                    if (target.Item is not Chest) loaded.Add(target.Tile);
                 }
                 catch
                 {
@@ -338,23 +345,87 @@ internal sealed class Network
                     if (retry) group.Probe = null;
                     throw;
                 }
-                if (retry)
-                {
-                    group.Unreliable.Remove(target.Tile);
-                    group.Retries.Remove(target.Tile);
-                    group.Probe = null;
-                }
-                // Move only the successful destination. Skipped chests retain their
-                // relative order across unrelated deliveries, without per-item state.
-                if (node.Next != null)
-                {
-                    order.Remove(node);
-                    order.AddLast(node);
-                }
+                Delivered(group, target.Tile, node);
                 return true;
             }
         }
         return false;
+    }
+
+    private bool Available(End source) => PendingMachine?.Invoke(source.Tile) != true
+        && ReferenceEquals(lookup(source.Tile), source.Item) && Production.CanSupply(source.Item);
+
+    private static void Delivered(Group group, Vector2 tile, LinkedListNode<int> node)
+    {
+        if (group.Unreliable.Remove(tile))
+        {
+            group.Retries.Remove(tile);
+            group.Probe = null;
+        }
+        if (node.Next == null) return;
+        var order = node.List!;
+        order.Remove(node);
+        order.AddLast(node);
+    }
+
+    private bool Resolve(Action<List<Hop>>? pulse)
+    {
+        if (offers.Count == 0) return false;
+        foreach (var (tile, list) in offers)
+        {
+            foreach (var offer in list) offer.Group.Waiting.Remove(offer.Routes[0].Main.Tile);
+            var machine = list[0].Exits[0].Main.Item;
+            if (loaded.Contains(tile) || !ReferenceEquals(lookup(tile), machine)
+                || PendingMachine?.Invoke(tile) == true || !Production.Idle(machine)) continue;
+            supplies.Clear();
+            used.Clear();
+            try
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var offer = list[i];
+                    var source = offer.Routes[0].Main;
+                    if (!Available(source)) continue;
+                    if (source.Item is Chest chest)
+                    {
+                        for (int slot = 0; slot < chest.Items.Count; slot++)
+                            if (chest.Items[slot] is { Stack: > 0 } item && Accepts(offer, item.QualifiedItemId))
+                                supplies.Add(new(chest, item, slot, i));
+                    }
+                    else if (source.Item.heldObject.Value is { Stack: > 0 } product && Accepts(offer, product.QualifiedItemId))
+                        supplies.Add(new(source.Item, product, -1, i));
+                }
+                Production.LoadTogether(machine, supplies, used);
+                if (used.Count == 0) continue;
+                loaded.Add(tile);
+                foreach (int index in used)
+                {
+                    var offer = list[index];
+                    offer.Group.Served.Add(offer.Routes[0].Main.Tile);
+                    Delivered(offer.Group, tile, offer.Node);
+                    if (pulse == null) continue;
+                    var id = supplies.First(s => s.Route == index).Item.QualifiedItemId;
+                    pulse(Shortest(offer.Routes.First(c => c.Main.Rule.Accepts(id)).Sides,
+                        offer.Exits.First(c => c.Main.Rule.Accepts(id)).Sides));
+                }
+            }
+            catch (Exception error)
+            {
+                loaded.Add(tile);
+                foreach (var offer in list)
+                {
+                    offer.Group.Faulted.Add(offer.Routes[0].Main.Tile);
+                    if (offer.Group.Unreliable.Add(tile)) offer.Group.Retries.AddLast(tile);
+                    if (offer.Group.Probe == tile) offer.Group.Probe = null;
+                }
+                ReportFailure?.Invoke(list[0].Routes[0].Main.Tile, error);
+            }
+        }
+        offers.Clear();
+        return true;
+
+        static bool Accepts(Offer offer, string id) =>
+            offer.Routes.Any(c => c.Main.Rule.Accepts(id)) && offer.Exits.Any(c => c.Main.Rule.Accepts(id));
     }
 
     private bool TryPair(Contact[] routes, Contact[] exits, Action<List<Hop>>? pulse)
@@ -386,44 +457,6 @@ internal sealed class Network
             if (!Production.TryMove(source, target, entry.Main.Rule, exit.Main.Rule)) continue;
             pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
             return true;
-        }
-        if (source is Chest chest && target.QualifiedItemId == "(BC)13"
-            && Production.Idle(target) && fuels.TryGetValue(exits[0].Main.Tile, out var options))
-        {
-            for (int i = 0; i < options.Count; i++)
-            {
-                var fuel = options[i];
-                var kiln = fuel.Kiln.Main;
-                if (fuel.Group.Served.Contains(kiln.Tile) || fuel.Group.Faulted.Contains(kiln.Tile)
-                    || PendingMachine?.Invoke(kiln.Tile) == true || !ReferenceEquals(lookup(kiln.Tile), kiln.Item)
-                    || !Production.CanSupply(kiln.Item)) continue;
-                foreach (var entry in routes)
-                foreach (var exit in exits)
-                {
-                    try
-                    {
-                        if (!Production.TryFire(chest, kiln.Item, target, entry.Main.Rule, exit.Main.Rule)) continue;
-                    }
-                    catch
-                    {
-                        fuel.Group.Faulted.Add(kiln.Tile);
-                        throw;
-                    }
-                    fuel.Group.Served.Add(kiln.Tile);
-                    // Only rotate among suppliers at the same priority.
-                    int last = i;
-                    while (last + 1 < options.Count && options[last + 1].Kiln.Main.Rule.Priority == kiln.Rule.Priority)
-                        last++;
-                    if (last != i)
-                    {
-                        options.RemoveAt(i);
-                        options.Insert(last, fuel);
-                    }
-                    pulse?.Invoke(Shortest(fuel.Kiln.Sides, fuel.Furnace.Sides));
-                    pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
-                    return true;
-                }
-            }
         }
         return false;
 

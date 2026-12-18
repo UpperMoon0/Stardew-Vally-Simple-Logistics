@@ -35,7 +35,7 @@ Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on a
 
 Closed blocks the edge from either end. Filters and priority appear only for Receive and Pull on a chest or machine. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
 
-For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. Removing a chest or machine resets just that connection to Auto and clears its filter and priority. A replacement starts on Receive. Saved Pull sides facing empty tiles reset automatically on load. A red collar with a pale X marks an unsupported or unresolved source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
+For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. Removing a chest or machine resets just that connection to Auto and clears its filter and priority. A replacement starts on Receive unless you explicitly closed that side. Closed sides stay closed. Saved Pull sides facing empty tiles reset automatically on load. A red collar with a pale X marks an unsupported or unresolved source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
 
 ### Existing farms
 
@@ -97,10 +97,10 @@ Within a priority tier, only the destination that accepted a delivery moves to t
 
 - Chest to chest moves one item from the first eligible slot that fits. For the chosen pair of chests, equal-priority Pull and Receive alternatives are checked together in slot order. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
-- A furnace can also draw coal directly from a ready charcoal kiln. Set Pull beside the ore chest and beside the kiln. Both routes must reach a Receive side of the same furnace. They can share a line or enter separately. The ore route must allow the primary item and the kiln route must allow coal. Coal already in the ore chest is used first. Coal waits in the kiln until a whole recipe can start, unless another destination accepts it.
+- Multiple chests, finished machine outputs or a mix of both can contribute to one recipe. Each source needs a Pull path to the same idle machine. The paths may enter on different sides. Only stack-compatible items combine. Each contribution must pass the filters along its own route. The game decides the recipe and how much to consume. For example, a furnace can draw coal directly from a ready charcoal kiln. Set Pull beside the ore chest and beside the kiln. Both routes must reach a Receive side of the same furnace. They can share a line or enter separately. The ore route must allow the primary item and the kiln route must allow coal. Coal already in the ore chest is used first. Coal waits in the kiln until a whole recipe can start, unless another destination accepts it.
 - Machine to chest takes finished goods only. Overflow stays in the machine.
-- Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. No other inventories contribute fuel or combine stacks during a direct handoff. Use a buffer chest for recipes that need multiple ingredients or several batches.
-- A wood chipper can supply a charcoal kiln when it produces at least ten wood. A cheese press or keg can feed a compatible cask in a valid aging location.
+- Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. If the stack is insufficient, other connected sources can supply the rest. Use a buffer chest to accumulate successive batches from one machine.
+- Two wood chippers can supply a charcoal kiln when their finished stacks add up to ten wood or more. A cheese press or keg can feed a compatible cask in a valid aging location.
 
 Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines and casks. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
 
@@ -114,7 +114,7 @@ The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is gener
 
 - **Inactive port or red collar.** Pull needs a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
 - **Connected but idle.** Confirm at least one Pull has items or finished goods and a different destination has space. Hover to check Receive arrows. Check whether either side of a pipe link is Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
-- **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest or connect a ready charcoal kiln to the furnace. Check for a full ore batch and a route that accepts coal. Use a buffer chest for other recipes with multiple inputs.
+- **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest or connect a ready charcoal kiln to the furnace. Check for a full ore batch and a route that accepts coal. Check each source filter and ensure any partial stacks can stack together.
 - **Unexpected filtering.** Check both Pull and Receive lists for the primary item. Inspect every side touching the inventory for alternative rules. Close unwanted connections and check for another network sharing the chest.
 
 ## Build on Windows
