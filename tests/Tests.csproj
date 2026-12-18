@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../src/Production.cs;../src/Pipe.cs;../src/PipeMenu.cs" />
+    <Compile Include="../src/Production.cs;../src/Pipe.cs;../src/Network.cs;../src/Ports.cs;../src/PipeArt.cs;../src/PipeMenu.cs" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
   </ItemGroup>
 </Project>

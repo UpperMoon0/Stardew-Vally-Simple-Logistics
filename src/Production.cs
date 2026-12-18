@@ -13,19 +13,18 @@ internal static class Production
     private static bool Machine(Placed obj) => obj.QualifiedItemId is
         "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13";
 
-    public static void Transfer(Pipe pipe, Func<Side, Placed?> neighbor)
-    {
-        if (!pipe.Active || neighbor(pipe.Pull) is not { } source
-            || neighbor(pipe.Output) is not { } target || ReferenceEquals(source, target))
-            return;
+    public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Machine(obj));
 
+    public static bool TryMove(Placed source, Placed target)
+    {
+        if (ReferenceEquals(source, target)) return false;
         if (source is Chest input && Storage(input))
         {
             if (target is Chest output && Storage(output))
-                MoveOne(input, output);
+                return MoveOne(input, output);
             else if (Machine(target) && target.heldObject.Value is null
                 && !target.readyForHarvest.Value && target.MinutesUntilReady <= 0)
-                target.AttemptAutoLoad(input.Items, Game1.player);
+                return target.AttemptAutoLoad(input.Items, Game1.player);
         }
         else if (Machine(source) && target is Chest destination && Storage(destination)
             && source.readyForHarvest.Value && source.heldObject.Value is { } product)
@@ -42,10 +41,12 @@ internal static class Production
             }
             if (moved > 0)
                 MachineDataUtility.UpdateStats(source.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
+            return moved > 0;
         }
+        return false;
     }
 
-    private static void MoveOne(Chest source, Chest destination)
+    private static bool MoveOne(Chest source, Chest destination)
     {
         for (int i = 0; i < source.Items.Count; i++)
         {
@@ -60,8 +61,10 @@ internal static class Production
                     source.Items.RemoveAt(i);
                 else
                     item.Stack--;
+                return true;
             }
-            return;
+            return false;
         }
+        return false;
     }
 }

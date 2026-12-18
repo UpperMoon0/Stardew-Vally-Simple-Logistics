@@ -11,7 +11,8 @@ namespace StardewValley
         public int MinutesUntilReady, Loads;
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
-        public void AttemptAutoLoad(object items, object farmer) => Loads++;
+        public bool LoadSucceeds;
+        public bool AttemptAutoLoad(object items, object farmer) { Loads++; return LoadSucceeds; }
         public Data GetMachineData() => new();
     }
     internal class Data { public object StatsToIncrementWhenHarvested => new(); }

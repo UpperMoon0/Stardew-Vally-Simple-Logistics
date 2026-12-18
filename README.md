@@ -1,34 +1,40 @@
-# NsTut Automation 0.3.0
+# NsTut Automation 0.4.0
 
-Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC. The game build and playtest are pending.
+Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
-## Transfer Pipe
+## Build a line
 
-Craft a pipe from one copper bar and five wood. Place it between two adjacent endpoints. No chest settings are required. The old chest flag is ignored. Without a configured pipe the mod does nothing to storage or machines.
+Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. Right-click a pipe, choose one setting per compass side and click **Save**. **Cancel** and **Esc** discard changes.
 
-Stand beside a pipe and **right-click it**. The two compass controls show the current settings.
+| Side setting | Effect |
+| --- | --- |
+| Auto | Connect to adjacent pipes, avoiding obvious parallel runs. Never access storage or machines on this side. |
+| Link | Force a pipe connection where Auto skipped it. The opposite side must allow pipe links. |
+| Pull | Take from the adjacent chest or collect finished goods from the adjacent machine. |
+| Send | Deliver to the adjacent chest or load the adjacent machine. |
+| Closed | Cut this connection on both ends. Overrides Link. |
 
-1. Under **Pull from**, click the side facing the source.
-2. Under **Send to**, click the side facing the destination.
-3. Check the route and click **Save**. **Cancel** or **Esc** discards edits.
+For a west-to-east line, set the first pipe's West side to Pull and the last pipe's East side to Send. Leave intermediate pipes on Auto. A single pipe can have both settings. Hover over an endpoint pipe for turquoise input and gold output arrows. A turquoise pulse follows a successful transfer.
 
-Directions are relative to the pipe. Select **Off** in either compass and save to pause transfers. New pipes start off. The menu prevents saving the same direction on both sides. Existing pipe settings carry over.
+## Separate, cross or combine
 
-```text
-[Ore and coal] → [Pipe A] → [Furnace] → [Pipe B] → [Bars]
-```
+- **Adjacent lines** can run side by side. Auto uses local neighbors and cannot infer every layout. To guarantee isolation, set one side of each unwanted shared edge to Closed. To reconnect, return that side to Auto or Link and check that the other side allows links.
+- **Bridge** keeps north/south and east/west independent on the same tile. The raised horizontal pipe passes over the vertical pipe. Both can transfer at once. The lines can still meet at a junction elsewhere.
+- **Junction** connects all open pipe links. Use branches and multiple Pull and Send sides for many-to-many routing. Use Link to force a branch when Auto leaves a gap. A bridge and junction use the same item.
+- Existing configured 0.3.0 pipes keep their two endpoint sides and close unused sides. To extend one, change the side facing the new pipe to Auto. Previously saved Off settings remain closed. New pipes start with all sides on Auto.
 
-For this layout set both pipes to pull from West and deliver East. Pipe A feeds the furnace. Pipe B collects finished bars. Leave out either pipe to handle that step manually. A turn works too, for example pull from North and deliver East.
+## Routing
 
-## Transfer rules
+Every ten in-game minutes each distinct source gets up to one successful transfer per connected network. Source priority rotates. Destinations are tried in round-robin order, skipping full chests, busy machines and incompatible pairs. Rotation resets on reload. Each successful transfer follows a shortest path. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
 
-Every ten in-game minutes each configured pipe tries one transfer.
+- Chest to chest moves one item from the first occupied slot. If every destination rejects it, the item waits.
+- Chest to machine uses the game's hopper logic for one recipe including fuel.
+- Machine to chest takes finished goods only. Overflow stays in the machine.
+- Machine to machine is unsupported. Add an intermediate chest between two networks.
 
-- Chest to machine uses the game's hopper logic for a single recipe including fuel.
-- Machine to chest takes finished goods only. Any overflow stays in the machine.
-- Chest to chest moves one item from the first occupied slot. A blocked item waits.
+Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers and furnaces. A shared network does not filter by item type. Separate raw ingredients and finished goods when they need different destinations. Avoid overlapping automation mods.
 
-Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers and furnaces. Pipes connect directly to endpoints. Pipe chains, player backpacks and custom harvest effects are unsupported. Avoid overlapping automation mods or loops. Multiple pipes sharing a chest can each act in the same tick.
+The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
 ## Build on Windows
 
@@ -45,8 +51,10 @@ To install into the game's Mods folder, run the following with your game path. O
 dotnet build src -c Release -p:EnableModDeploy=true '-p:GamePath=D:\SteamLibrary\steamapps\common\Stardew Valley'
 ```
 
-Tests simulate storage, machine calls and menu input without rendering. They cannot validate game API compatibility, crafting, placement or recipe consumption. Keep game files and local source references outside version control.
+The tests exercise menus, topology, pixel data, pulse paths and simulated storage and machine calls. Test in a disposable save before relying on a production setup.
 
-## First playtest
+## Gameplay checks
 
-Use a disposable save. Verify that a chest beside a furnace does nothing. Craft two pipes and build the layout above. Add 10 copper ore and 2 coal. Verify no movement until both sides of A are set. Check the first bar waits until B is configured. Fill the output chest before the second bar finishes and verify that freeing a slot later yields exactly one waiting bar. Save and reload to check settings by reopening each pipe menu. Disable or remove A and check that further ingredients stay in storage.
+1. Connect an ore chest to a furnace. Use a separate line from the furnace to an output chest. Verify fuel consumption, blocked output and recovery.
+2. Cross a wood line and a stone line on a Bridge. Confirm the outputs stay separate. Close one side and confirm the other line continues.
+3. Switch to Junction. Verify output rotation and recovery after freeing a full chest. Save and reload to check the selected sides and mode.
