@@ -1,4 +1,4 @@
-# NsTut Automation 0.7.7
+# NsTut Automation 0.7.8
 
 Experimental single-player SMAPI mod for Stardew Valley 1.6.15 on PC.
 
@@ -69,7 +69,7 @@ The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is gener
 
 ## Troubleshooting
 
-- **Machine errors in the SMAPI log.** If a transfer throws an exception, the network skips that source for the rest of the check, including lower priorities. Other sources and independent networks continue. The log identifies the location and source tile. A machine may already have consumed ingredients before throwing. Check its inventory and output before retrying manually. The scheduler cannot undo changes inside another mod.
+- **Machine errors in the SMAPI log.** If a transfer throws an exception, the network skips that source for the rest of the check, including lower priorities. Other sources and independent networks continue. The failing destination sits out the rest of the check. On the next check healthy alternatives go first, then the failed destination can retry. Direct handoffs deduct the ingredients consumed from the staged stack even if the loader throws. The log identifies the location and source tile. A machine may already have consumed ingredients before throwing. Check its inventory and output before retrying manually. The scheduler cannot undo changes inside another mod.
 
 - **All sides closed after loading.** A missing rules record is valid for older pipes. A present record must have four directions with Priority, Exclude and Items on each. Unknown, duplicate, incomplete or invalid fields disable the pipe. Review the sides and filters before saving a fresh configuration.
 

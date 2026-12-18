@@ -37,6 +37,7 @@ internal sealed class Network
     {
         public readonly HashSet<Vector2> Served = new();
         public readonly HashSet<Vector2> Faulted = new();
+        public HashSet<Vector2> FailedTargets = new(), DeferredTargets = new();
         public int Misses;
         public long RetryAt;
     }
@@ -183,6 +184,8 @@ internal sealed class Network
             if (now < group.RetryAt) continue;
             group.Served.Clear();
             group.Faulted.Clear();
+            (group.DeferredTargets, group.FailedTargets) = (group.FailedTargets, group.DeferredTargets);
+            group.FailedTargets.Clear();
             foreach (var tier in group.Sources)
             {
                 var sources = tier.Entries;
@@ -237,6 +240,10 @@ internal sealed class Network
 
     private bool Dispatch(Group group, Contact[] routes, Rotation rotation, Action<List<Hop>>? pulse)
     {
+        // A failed endpoint is unavailable for the rest of this pass. On the
+        // next pass try healthy alternatives first, even for a single source.
+        int passes = group.DeferredTargets.Count == 0 ? 1 : 2;
+        for (int pass = 0; pass < passes; pass++)
         foreach (var tier in group.Targets)
         {
             var targets = tier.Entries;
@@ -246,8 +253,19 @@ internal sealed class Network
             for (var node = order.First; node != null; node = node.Next)
             {
                 var exits = targets[node.Value];
-                if (!ReferenceEquals(lookup(exits[0].Main.Tile), exits[0].Main.Item)) continue;
-                if (!TryPair(routes, exits, pulse)) continue;
+                var target = exits[0].Main;
+                if (group.FailedTargets.Contains(target.Tile)
+                    || group.DeferredTargets.Contains(target.Tile) != (pass == 1)) continue;
+                if (!ReferenceEquals(lookup(target.Tile), target.Item)) continue;
+                try
+                {
+                    if (!TryPair(routes, exits, pulse)) continue;
+                }
+                catch
+                {
+                    group.FailedTargets.Add(target.Tile);
+                    throw;
+                }
                 // Move only the successful destination. Skipped chests retain their
                 // relative order across unrelated deliveries, without per-item state.
                 if (node.Next != null)

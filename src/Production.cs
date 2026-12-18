@@ -76,16 +76,35 @@ internal static class Production
             var previous = Placed.autoLoadFrom;
             try
             {
-                if (!target.AttemptAutoLoad(staging, Game1.player)) return false;
+                target.AttemptAutoLoad(staging, Game1.player);
+            }
+            catch (Exception error)
+            {
+                // The loader can consume ingredients before throwing. The staging
+                // inventory is authoritative even if the loader never returned.
+                Placed.autoLoadFrom = previous;
+                try { CommitStaged(source, product, before, staging); }
+                catch (Exception cleanup) { error.Data["SimpleLogistics.Cleanup"] = cleanup; }
+                throw;
             }
             finally { Placed.autoLoadFrom = previous; }
-            int left = staging.Count == 0 ? 0 : staging[0]?.Stack ?? 0;
-            if (left >= before) return false;
-            remainder = left > 0 ? product : null;
-            if (remainder != null) remainder.Stack = left;
+            return CommitStaged(source, product, before, staging);
         }
         else return false;
 
+        return Complete(source, product, before, remainder);
+    }
+
+    private static bool CommitStaged(Placed source, Placed product, int before, Inventory staging)
+    {
+        int left = staging.Count == 0 ? 0 : staging[0]?.Stack ?? 0;
+        if (left >= before) return false;
+        if (left > 0) product.Stack = left;
+        return Complete(source, product, before, left > 0 ? product : null);
+    }
+
+    private static bool Complete(Placed source, Placed product, int before, Placed? remainder)
+    {
         int moved = before - (remainder?.Stack ?? 0);
         source.heldObject.Value = remainder;
         if (remainder is null)

@@ -141,6 +141,44 @@ internal static class DestinationReview
             receivers.All(r => r.Stored > 0) && receivers[0].Received == wood
             && receivers[1].Received == wood && receivers[2].Received == stone));
 
+        foreach (int amount in new[] { 10, 14 })
+        {
+            var chipper = new WoodChipper { QualifiedItemId="(BC)211" };
+            chipper.heldObject.Value = new Machine { QualifiedItemId=wood, Stack=amount };
+            chipper.readyForHarvest.Value = true;
+            chipper.depositedItem.Value = new Machine();
+            var kiln = new Machine { QualifiedItemId="(BC)114", Cost=10, LoadSucceeds=true, ThrowAfterConsumption=true };
+            var overflow = Box();
+            bool threw = false;
+            try { Production.TryMove(chipper,kiln); }
+            catch (InvalidOperationException ex) when (ex.Message=="after consumption") { threw = true; }
+            bool ready = chipper.readyForHarvest.Value;
+            Production.TryMove(chipper,overflow);
+            results.Add(($"direct handoff reconciles {amount} wood after a loader error", threw
+                && kiln.Loaded == wood && ready == (amount > 10) && overflow.Stored == amount-10
+                && chipper.depositedItem.Value == null && Machine.autoLoadFrom == previous));
+        }
+
+        foreach (int sourceCount in new[] { 1, 2 })
+        {
+            var broken = new Machine { QualifiedItemId="(BC)114", ThrowOnLoad=true };
+            var overflow = Box();
+            var lineItems = new Dictionary<Vector2,Machine> {
+                [new(-1,0)] = Box(wood), [new(0,-1)] = broken, [new(1,0)] = overflow
+            };
+            if (sourceCount == 2) lineItems[new(0,1)] = Box(wood);
+            var shared = new Network(new[] { (Vector2.Zero,p.Set(Side.South,Port.Pull)) },
+                t => lineItems.GetValueOrDefault(t));
+            var queue = new Network.Rotation();
+            for (int tick=0; tick<20; tick++) shared.Run(queue,null);
+            results.Add(($"healthy destination progresses with {sourceCount} source(s) and a throwing kiln",
+                broken.Loads == 10 && overflow.Stored == 20*sourceCount - broken.Loads));
+            broken.ThrowOnLoad = false;
+            broken.LoadSucceeds = true;
+            shared.Run(queue,null);
+            results.Add(("recovered destination reenters rotation", broken.Loaded == wood));
+        }
+
         foreach (var result in results) check(result.label,result.ok);
     }
 }
