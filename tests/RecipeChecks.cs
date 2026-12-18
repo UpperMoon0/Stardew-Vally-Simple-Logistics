@@ -49,6 +49,23 @@ internal static class RecipeChecks
                 && overflow.Stored == (smelt ? 0 : machineB ? 2 : 1) && (furnace.Loaded == copper) == smelt);
         }
 
+        foreach (bool reverse in new[] { true, false })
+        {
+            var local = (Chest)Source(false,copper,2);
+            local.Items.Add(new Item { QualifiedItemId = coal, Stack = 1 });
+            var partial = Source(false,copper,3);
+            var restrict = join with { Rules = new Routing().Set(Side.East, new Rule(Items:new[] { copper })) };
+            var filtered = Furnace();
+            Line(restrict, reverse ? local : partial, reverse ? partial : local, filtered).Run(new(),null);
+            check($"local auxiliary for filtered partial stock {reverse}", Left(local) == 0 && Left(partial) == 0
+                && filtered.Loaded == copper);
+        }
+        var localOre = (Chest)Source(false,copper,5);
+        localOre.Items.Add(new Item { QualifiedItemId = coal, Stack = 1 });
+        var external = Source(true,coal,1);
+        Line(join,external,localOre,Furnace()).Run(new(),null);
+        check("use local fuel before separate kiln", Left(localOre) == 0 && Left(external) == 1);
+
         var preferred = Source(false,wood,4);
         var bulk = Source(false,wood,100);
         var batch = new Machine { QualifiedItemId = "(BC)114", Cost = 10, LoadSucceeds = true };

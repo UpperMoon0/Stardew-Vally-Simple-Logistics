@@ -150,6 +150,14 @@ public sealed class Checks : Mod
             && furnace2.heldObject.Value?.QualifiedItemId == "(O)334" && oreBox.Items.CountItemStacks() == 0
             && box.Items.CountItemStacks() == 0 && fuelBox.Items[0].Stack == 1, "Two ore chests plus a fuel chest");
 
+        var furnace3 = Place(11,"13");
+        oreBox.Items.Add(ItemRegistry.Create("(O)378", 3));
+        box.Items.Add(ItemRegistry.Create("(O)378", 2));
+        box.Items.Add(ItemRegistry.Create("(O)382", 1));
+        Require(Feed(furnace3, (oreBox, oreBox.Items[0]), (box, box.Items[0])).Count == 2
+            && furnace3.heldObject.Value?.QualifiedItemId == "(O)334" && oreBox.Items.CountItemStacks() == 0
+            && box.Items.CountItemStacks() == 0, "Primary-only filters retain local auxiliary fuel");
+
         // West chest removed, north already missing in an older save, east still attached.
         var entry = ModType("ModEntry");
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;

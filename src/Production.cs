@@ -137,6 +137,41 @@ internal static class Production
             parts.Add((supply, copy, item.Stack));
         }
 
+        // Vanilla lets a chest provide fuel for its own primary even when
+        // only the primary passes its filter. Never extend that exception
+        // to a chest which contributes no matching primary.
+        public Batch? WithLocalFuel(Item primary, Placed target, List<Supply> supplies)
+        {
+            var costs = target.GetMachineData()?.AdditionalConsumedItems;
+            if (costs == null || costs.Count == 0) return null;
+            foreach (var part in parts)
+            {
+                if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest) continue;
+                Batch? local = null;
+                foreach (var item in chest.Items)
+                {
+                    if (item is not { Stack: > 0 } || item.QualifiedItemId == primary.QualifiedItemId) continue;
+                    foreach (var cost in costs)
+                    {
+                        if (cost.ItemId != item.QualifiedItemId && cost.ItemId != item.ItemId) continue;
+                        if (local == null)
+                        {
+                            local = new Batch();
+                            // The chest providing private fuel must contribute
+                            // the primary too. Only that primary is attempted.
+                            local.Add(part.Supply);
+                        }
+                        local.Add(new(chest, item, part.Supply.Route));
+                        break;
+                    }
+                }
+                if (local == null) continue;
+                foreach (var supply in supplies) local.Add(supply);
+                return local;
+            }
+            return null;
+        }
+
         public void Commit(Dictionary<int,string> used)
         {
             // A loader can clear slots, compact them or throw after consuming
@@ -183,19 +218,23 @@ internal static class Production
         var batch = new Batch();
         foreach (var supply in supplies) batch.Add(supply);
         var previous = Placed.autoLoadFrom;
+        Batch attempted = batch;
         try
         {
-            Placed.autoLoadFrom = batch.Items;
-            // Only an actual recipe can consume an ingredient. A failed
-            // primary must not prevent a later item from starting the recipe.
             for (int i = 0; i < batch.Items.Count; i++)
-                if (batch.Items[i] is { Stack: > 0 } item
-                    && target.performObjectDropInAction(item, false, Game1.player, false)) break;
+            {
+                if (batch.Items[i] is not { Stack: > 0 } item) continue;
+                var local = batch.WithLocalFuel(item, target, supplies);
+                attempted = local ?? batch;
+                Placed.autoLoadFrom = attempted.Items;
+                var primary = local == null ? item : local.Items[0];
+                if (target.performObjectDropInAction(primary, false, Game1.player, false)) break;
+            }
         }
         finally
         {
             Placed.autoLoadFrom = previous;
-            batch.Commit(used);
+            attempted.Commit(used);
         }
     }
 
