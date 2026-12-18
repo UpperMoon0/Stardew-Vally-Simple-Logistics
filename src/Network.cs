@@ -44,8 +44,6 @@ internal sealed class Network
 
         public void StartCheck()
         {
-            Served.Clear();
-            Faulted.Clear();
             Probe = null;
             if (Retries.First is not { } next)
             {
@@ -69,6 +67,8 @@ internal sealed class Network
         public long RetryAt;
     }
 
+    private sealed record FuelRoute(Group Group, Contact Kiln, Contact Furnace);
+    private readonly Dictionary<Vector2, List<FuelRoute>> fuels = new();
     private readonly List<Group> groups = new();
     private readonly Dictionary<Vector2, List<Group>> watchers = new();
     private readonly Dictionary<(Vector2 From, Vector2 To, Lane Entry, Lane Exit), List<Hop>> paths = new();
@@ -160,6 +160,7 @@ internal sealed class Network
             Visible.Add(tile, visible);
         }
         BuildGroups();
+        IndexFuelRoutes();
     }
 
     // Build components iteratively. A bridge contributes two independent vertices.
@@ -207,6 +208,31 @@ internal sealed class Network
         }
     }
 
+    // Each feed must reach the same furnace independently. Never join the
+    // networks themselves, even if they cross on a bridge.
+    private void IndexFuelRoutes()
+    {
+        foreach (var group in groups)
+        foreach (var tier in group.Targets)
+        foreach (var exits in tier.Entries)
+        {
+            if (exits[0].Main.Item.QualifiedItemId != "(BC)13") continue;
+            var exit = Array.Find(exits, e => e.Main.Rule.Accepts(Production.Coal));
+            if (exit == null) continue;
+            foreach (var inputs in group.Sources)
+            foreach (var routes in inputs.Entries)
+            {
+                if (routes[0].Main.Item.QualifiedItemId != "(BC)114") continue;
+                var kiln = Array.Find(routes, e => e.Main.Rule.Accepts(Production.Coal));
+                if (kiln == null) continue;
+                if (!fuels.TryGetValue(exit.Main.Tile, out var list)) fuels[exit.Main.Tile] = list = new();
+                list.Add(new(group, kiln, exit));
+            }
+        }
+        foreach (var list in fuels.Values)
+            list.Sort((a, b) => b.Kiln.Main.Rule.Priority.CompareTo(a.Kiln.Main.Rule.Priority));
+    }
+
     public void Wake(Vector2 tile)
     {
         if (!watchers.TryGetValue(tile, out var list)) return;
@@ -221,6 +247,11 @@ internal sealed class Network
 
     public void Run(Rotation rotation, Action<List<Hop>>? pulse, long now = 0, int interval = 0)
     {
+        foreach (var group in groups)
+        {
+            group.Served.Clear();
+            group.Faulted.Clear();
+        }
         foreach (var group in groups)
         {
             if (now < group.RetryAt) continue;
@@ -355,6 +386,44 @@ internal sealed class Network
             if (!Production.TryMove(source, target, entry.Main.Rule, exit.Main.Rule)) continue;
             pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
             return true;
+        }
+        if (source is Chest chest && target.QualifiedItemId == "(BC)13"
+            && Production.Idle(target) && fuels.TryGetValue(exits[0].Main.Tile, out var options))
+        {
+            for (int i = 0; i < options.Count; i++)
+            {
+                var fuel = options[i];
+                var kiln = fuel.Kiln.Main;
+                if (fuel.Group.Served.Contains(kiln.Tile) || fuel.Group.Faulted.Contains(kiln.Tile)
+                    || PendingMachine?.Invoke(kiln.Tile) == true || !ReferenceEquals(lookup(kiln.Tile), kiln.Item)
+                    || !Production.CanSupply(kiln.Item)) continue;
+                foreach (var entry in routes)
+                foreach (var exit in exits)
+                {
+                    try
+                    {
+                        if (!Production.TryFire(chest, kiln.Item, target, entry.Main.Rule, exit.Main.Rule)) continue;
+                    }
+                    catch
+                    {
+                        fuel.Group.Faulted.Add(kiln.Tile);
+                        throw;
+                    }
+                    fuel.Group.Served.Add(kiln.Tile);
+                    // Only rotate among suppliers at the same priority.
+                    int last = i;
+                    while (last + 1 < options.Count && options[last + 1].Kiln.Main.Rule.Priority == kiln.Rule.Priority)
+                        last++;
+                    if (last != i)
+                    {
+                        options.RemoveAt(i);
+                        options.Insert(last, fuel);
+                    }
+                    pulse?.Invoke(Shortest(fuel.Kiln.Sides, fuel.Furnace.Sides));
+                    pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
+                    return true;
+                }
+            }
         }
         return false;
 

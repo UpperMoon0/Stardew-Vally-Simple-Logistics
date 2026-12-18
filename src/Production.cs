@@ -30,7 +30,7 @@ internal static class Production
         return false;
     }
 
-    private static bool Idle(Placed machine) => Machine(machine) && machine.heldObject.Value is null
+    internal static bool Idle(Placed machine) => Machine(machine) && machine.heldObject.Value is null
         && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0;
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
@@ -106,6 +106,59 @@ internal static class Production
         else return false;
 
         return Complete(source, product, before, remainder);
+    }
+
+    internal const string Coal = "(O)382";
+
+    // A furnace must see both ingredients in one hopper inventory. Never
+    // attach live objects to a second NetRef or borrow from a farmer.
+    public static bool TryFire(Chest chest, Placed kiln, Placed furnace, Rule pull, Rule receive)
+    {
+        if (Busy(chest) || furnace.QualifiedItemId != "(BC)13" || !Idle(furnace)
+            || kiln.QualifiedItemId != "(BC)114" || !kiln.readyForHarvest.Value
+            || kiln.heldObject.Value is not { QualifiedItemId: Coal, Stack: > 0 } coal) return false;
+
+        for (int slot = 0; slot < chest.Items.Count; slot++)
+        {
+            if (chest.Items[slot] is not { Stack: > 0 } item || item.QualifiedItemId == Coal
+                || !Allowed(item, pull, receive)) continue;
+            var primary = item.getOne();
+            int before = primary.Stack = item.Stack;
+            var staged = new Inventory { primary, coal.getOne() };
+            var previous = Placed.autoLoadFrom;
+            bool accepted;
+            int used = 0;
+            bool burned = false;
+            try
+            {
+                Placed.autoLoadFrom = staged;
+                accepted = furnace.performObjectDropInAction(primary, false, Game1.player, false);
+            }
+            finally
+            {
+                Placed.autoLoadFrom = previous;
+                // Vanilla can clear a slot or compact it. Account by ID even
+                // when another mod throws after partial consumption.
+                used = before;
+                burned = true;
+                foreach (var left in staged)
+                {
+                    if (left == null) continue;
+                    if (left.QualifiedItemId == item.QualifiedItemId) used -= left.Stack;
+                    if (left.QualifiedItemId == Coal && left.Stack > 0) burned = false;
+                }
+                if (used >= before) chest.Items.RemoveAt(slot);
+                else if (used > 0) item.Stack -= used;
+                if (burned)
+                {
+                    int count = coal.Stack;
+                    if (count > 1) coal.Stack--;
+                    Complete(kiln, coal, count, count > 1 ? coal : null);
+                }
+            }
+            if (accepted || used > 0 || burned) return true;
+        }
+        return false;
     }
 
     private static bool CommitStaged(Placed source, Placed product, int before, Inventory staging)

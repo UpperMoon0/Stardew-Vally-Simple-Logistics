@@ -35,7 +35,7 @@ Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on a
 
 Closed blocks the edge from either end. Filters and priority appear only for Receive and Pull on a chest or machine. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
 
-For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. A red collar with a pale X marks a Pull side with a missing or unsupported source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
+For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. Removing a chest or machine resets just that connection to Auto and clears its filter and priority. A replacement starts on Receive. Saved Pull sides facing empty tiles reset automatically on load. A red collar with a pale X marks an unsupported or unresolved source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
 
 ### Existing farms
 
@@ -97,6 +97,7 @@ Within a priority tier, only the destination that accepted a delivery moves to t
 
 - Chest to chest moves one item from the first eligible slot that fits. For the chosen pair of chests, equal-priority Pull and Receive alternatives are checked together in slot order. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
+- A furnace can also draw coal directly from a ready charcoal kiln. Set Pull beside the ore chest and beside the kiln. Both routes must reach a Receive side of the same furnace. They can share a line or enter separately. The ore route must allow the primary item and the kiln route must allow coal. Coal already in the ore chest is used first. Coal waits in the kiln until a whole recipe can start, unless another destination accepts it.
 - Machine to chest takes finished goods only. Overflow stays in the machine.
 - Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. No other inventories contribute fuel or combine stacks during a direct handoff. Use a buffer chest for recipes that need multiple ingredients or several batches.
 - A wood chipper can supply a charcoal kiln when it produces at least ten wood. A cheese press or keg can feed a compatible cask in a valid aging location.
@@ -113,7 +114,7 @@ The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is gener
 
 - **Inactive port or red collar.** Pull needs a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
 - **Connected but idle.** Confirm at least one Pull has items or finished goods and a different destination has space. Hover to check Receive arrows. Check whether either side of a pipe link is Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
-- **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest. Use a buffer chest if a direct handoff needs extra ingredients.
+- **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest or connect a ready charcoal kiln to the furnace. Check for a full ore batch and a route that accepts coal. Use a buffer chest for other recipes with multiple inputs.
 - **Unexpected filtering.** Check both Pull and Receive lists for the primary item. Inspect every side touching the inventory for alternative rules. Close unwanted connections and check for another network sharing the chest.
 
 ## Build on Windows
@@ -155,6 +156,6 @@ Use a disposable farm with one cabin, two matching installations or two split-sc
 2. Cross a wood line and a stone line on a Bridge. Confirm the outputs stay separate. Close one side and confirm the other line continues.
 3. Switch to Junction. Verify output rotation and recovery after freeing a full chest. Save and reload to check the selected sides and mode.
 4. Place straight pipes and a bridge on flooring. Walk across both in four directions. Confirm boots draw above the pipe and the pipe above the floor. Open the editor, pick up a pipe with a tool and check the adjacent links retract. Check nearby chests still block movement.
-5. Set each side to Pull in turn. Verify the brass chevron points inward without hovering, a red collar appears when the source is removed, and replacing it restores the brass collar. Check Receive arrows only appear on hover.
+5. Set each side to Pull in turn. Verify the brass chevron points inward without hovering, removing a source resets only its side, and replacing it starts on Receive. Set Pull again and check the collar meets the source. Check Receive arrows only appear on hover.
 6. Increase UI scale and resize with the picker open. Check long localized names, search focus, Cancel, right-click removal and Save at the smallest usable window.
 7. Move a chest, change locations, save and reload. Check that routes follow the new chest position and that no old pulse or transfer persists after returning to the title screen and loading another farm.

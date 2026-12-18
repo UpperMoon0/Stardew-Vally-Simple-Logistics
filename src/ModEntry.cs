@@ -95,6 +95,11 @@ public sealed class ModEntry : Mod
                 // A moved machine must not inherit its old location's guard.
                 else if (Production.Machine(pair.Value)) pair.Value.modData.Remove(MachineSync.Key);
             }
+            foreach (var pair in e.Removed)
+            {
+                if (!Production.Endpoint(pair.Value)) continue;
+                UnplugNeighbors(e.Location, pair.Key);
+            }
             bool relevant = false;
             foreach (var pair in e.Added.Concat(e.Removed))
             {
@@ -259,9 +264,13 @@ public sealed class ModEntry : Mod
                     0f, Vector2.Zero, 4f, SpriteEffects.None, neighborDepth);
             }
             var marker = PipeArt.Marker(side, visible[side], missing, hover);
-            if (marker.HasValue)
-                __0.Draw(sheet, position, marker, Color.White * __3,
-                    0f, Vector2.Zero, 4f, SpriteEffects.None, depth + .000004f);
+            if (!marker.HasValue) continue;
+            var offset = visible[side] == Port.Pull
+                ? PipeArt.PullOffset(side, side == Side.South
+                    && location.Objects.TryGetValue(Network.Next(tile, side), out var neighbor) && neighbor is Chest)
+                : Vector2.Zero;
+            __0.Draw(sheet, position + offset, marker, Color.White * __3,
+                0f, Vector2.Zero, 4f, SpriteEffects.None, depth + .000004f);
         }
 
         if (layout.Pulses.TryGetValue(tile, out var pulses))
@@ -289,12 +298,39 @@ public sealed class ModEntry : Mod
             || !obj.modData.TryGetValue(RevisionKey, out var revision)
             || !edit.TryApply(location.NameOrUniqueName, revision, out var ports)) return false;
 
-        obj.modData[RulesKey] = ports.Rules.Encode();
-        obj.modData[PortsKey] = ports.Encode();
-        Stamp(obj);
+        Store(obj, ports);
         Layouts.GetOrCreateValue(location).Reset();
         Active.Add(location);
         return true;
+    }
+
+    private static void UnplugNeighbors(GameLocation location, Vector2 removed)
+    {
+        foreach (var side in Ports.Sides)
+        {
+            var tile = Network.Next(removed, Ports.Opposite(side));
+            if (!location.Objects.TryGetValue(tile, out var pipe) || !IsPipe(pipe)) continue;
+            var before = Settings(pipe);
+            var after = before.Unplug(side);
+            if (after != before) Store(pipe, after);
+        }
+    }
+
+    private static void RepairPulls(GameLocation location, Vector2 tile, Placed pipe)
+    {
+        var original = Settings(pipe);
+        var ports = original;
+        foreach (var side in Ports.Sides)
+            if (ports[side] == Port.Pull && !location.Objects.ContainsKey(Network.Next(tile, side)))
+                ports = ports.Unplug(side);
+        if (ports != original) Store(pipe, ports);
+    }
+
+    private static void Store(Placed obj, Ports ports)
+    {
+        obj.modData[RulesKey] = ports.Rules.Encode();
+        obj.modData[PortsKey] = ports.Encode();
+        Stamp(obj);
     }
 
     private static void Changed() =>
@@ -480,6 +516,8 @@ public sealed class ModEntry : Mod
                         if (pair.Value.modData.ContainsKey(MachineSync.Key)) found = true;
                         continue;
                     }
+                    // Repair orphaned pulls saved before endpoint removal was handled.
+                    RepairPulls(location, pair.Key, pair.Value);
                     if (!pair.Value.modData.TryGetValue(RevisionKey, out var stamp) || !Guid.TryParseExact(stamp, "N", out _))
                         Stamp(pair.Value);
                     found = true;

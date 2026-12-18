@@ -21,6 +21,10 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         _ => this
     };
 
+    // Return an unplugged endpoint to the same state as a newly placed side.
+    public Ports Unplug(Side side) => this[side] is Port.Pull or Port.Auto
+        ? Set(side, Port.Auto) with { Rules = Rules.Set(side, default) } : this;
+
     public static int Bit(Side side) => 1 << ((int)side - 1);
 
     public static Side Opposite(Side side) => side switch

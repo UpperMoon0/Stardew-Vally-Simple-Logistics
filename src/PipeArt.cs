@@ -73,6 +73,17 @@ internal static class PipeArt
         return sheet;
     }
 
+    // World pixels. The north sleeve runs under the base of the sprite,
+    // while a chest to the south overhangs the pipe by six sprite rows.
+    public static Vector2 PullOffset(Side side, bool chest) => side switch
+    {
+        Side.North => new(0, -12),
+        Side.West => new(-4, 0),
+        Side.East => new(4, 0),
+        Side.South when chest => new(0, -24),
+        _ => Vector2.Zero
+    };
+
     public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)
     {
         if ((missing & Ports.Bit(side)) != 0) return Arrow(side, Port.Closed);

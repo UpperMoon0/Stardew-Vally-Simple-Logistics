@@ -110,6 +110,34 @@ public sealed class Checks : Mod
             && kiln.heldObject.Value?.QualifiedItemId == "(O)382" && chipper.depositedItem.Value != null, "Kiln cost");
         Require(Move(chipper,box) && chipper.depositedItem.Value == null, "Chipper reset");
 
+        var smelter = Place(8,"13");
+        var fire = ModType("Production").GetMethod("TryFire")!;
+        bool Fire() => (bool)fire.Invoke(null, new[] { box, kiln, smelter, copper, empty })!;
+        kiln.readyForHarvest.Value = true;
+        kiln.MinutesUntilReady = 0;
+        box.Items.Clear();
+        box.Items.Add(ItemRegistry.Create("(O)378",4));
+        Require(!Fire() && kiln.heldObject.Value?.Stack == 1 && box.Items[0].Stack == 4, "Wait for ore");
+        box.Items[0].Stack = 6;
+        Require(!Move(box,smelter) && Fire() && smelter.heldObject.Value?.QualifiedItemId == "(O)334"
+            && box.Items[0]?.Stack == 1 && kiln.heldObject.Value == null && !kiln.readyForHarvest.Value,
+            "Kiln and ore chest jointly fuel furnace");
+
+        // West chest removed, north already missing in an older save, east still attached.
+        var entry = ModType("ModEntry");
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        const string modes = "NsTut.Automation/Ports", revision = "NsTut.Automation/Revision";
+        pipe.modData[modes] = "B2242";
+        room.Objects.Remove(new Vector2(1,1));
+        entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(1,1) });
+        Require(pipe.modData[modes] == "B2240", "Reset removed chest side only");
+        var previous = pipe.modData[revision];
+        entry.GetMethod("RepairPulls", flags)!.Invoke(null, new object[] { room, new Vector2(2,1), pipe });
+        Require(pipe.modData[modes] == "B0240" && previous != pipe.modData[revision], "Repair saved empty pull");
+        room.Objects.Remove(new Vector2(3,1));
+        entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(3,1) });
+        Require(pipe.modData[modes] == "B0040", "Reset removed furnace side only");
+
         var press = Place(6,"16");
         press.heldObject.Value = ItemRegistry.Create<Obj>("(O)424");
         press.readyForHarvest.Value = true;

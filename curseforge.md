@@ -13,6 +13,7 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 ## Try it on your farm
 
 - **Smelt in parallel.** Run a supply line to several furnaces. Pull finished bars from the other side into a storage chest.
+- **Feed a furnace from two lines.** Set Pull on an ore chest and a charcoal kiln. Connect both to the same furnace. Coal waits in the kiln until the furnace can start a recipe. Allow coal on the kiln route and ore on the chest route.
 - **Sort a mining haul.** Give each receiving chest a filter for copper, iron or gold ore. Use priority to fill a preferred chest first.
 - **Make charcoal.** Feed hardwood to a wood chipper and send its wood to a charcoal kiln. Keep enough wood available for a full batch.
 - **Cross paths.** Use a bridge to keep two routes separate at a crossing. Close unwanted side connections between parallel lines.
@@ -21,7 +22,7 @@ A brass arrow marks each Pull connection. If nothing moves, check for an arrow, 
 
 Choose a chest or machine in the pipe editor. Use **Allow** or **Block** to filter up to five item types per side. Search by name or item ID. Both the Pull and Receive rules must allow the item. Give preferred destinations **High** priority and overflow storage **Low** priority.
 
-A junction joins open sides. A bridge keeps the two crossing lines separate. A red collar means a Pull connection is missing its source. Check the chest or machine on that side.
+A junction joins open sides. A bridge keeps the two crossing lines separate. Removing a chest or machine resets that side and clears its filter and priority. A replacement starts on Receive. A red collar means the pipe cannot find a supported source.
 
 ## Play together
 
