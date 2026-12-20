@@ -12,15 +12,19 @@ internal sealed class PipeEdit
     public string Modes { get; set; } = "";
     public string Rules { get; set; } = "";
 
+    public Guid[] ShippingBins { get; set; } = new Guid[4];
+    public string? ReceiveRules { get; set; }
+
     public bool TryApply(string location, string? revision, out Ports ports)
     {
         ports = Ports.Shut;
         if (Location != location || !Guid.TryParseExact(revision, "N", out _) || Revision != revision
             || Modes is not { Length: 5 } || Rules is not { Length: > 0 and <= 32768 }
-            || !Routing.TryRead(Rules, out var rules)) return false;
+            || !Routing.TryRead(Rules, out var rules) || ReceiveRules?.Length > 32768
+            || !Routing.TryRead(ReceiveRules, out var receive)) return false;
         var parsed = Ports.Read(Modes, null, null);
-        if (parsed.Encode() != Modes) return false;
-        ports = parsed with { Rules = rules };
+        if (parsed.Encode() != Modes || (Modes.Contains('5') && ReceiveRules == null)) return false;
+        ports = parsed with { Rules = rules, ReceiveRules = receive };
         return true;
     }
 }

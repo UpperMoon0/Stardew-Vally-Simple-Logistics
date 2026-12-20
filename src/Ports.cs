@@ -1,10 +1,22 @@
 namespace NsTut.Automation;
 
-internal enum Port { Auto, Link, Pull, Closed = 4 }
+internal enum Port { Auto, Link, Pull, Closed = 4, Both = 5 }
 
 internal readonly record struct Ports(Port North, Port East, Port South, Port West, bool Bridge = false)
 {
     public Routing Rules { get; init; } = default;
+    // Rules stores the active single direction, or Pull for a Both side.
+    public Routing ReceiveRules { get; init; } = default;
+    public Rule Receive(Side side) => this[side] == Port.Both ? ReceiveRules[side] : Rules[side];
+
+    public Ports SelectMode(Side side, Port mode)
+    {
+        var result = Set(side, mode);
+        if ((this[side] == Port.Auto) != (mode == Port.Auto))
+            result = result with { Rules = Rules.Set(side, ReceiveRules[side]), ReceiveRules = ReceiveRules.Set(side, Rules[side]) };
+        return result;
+    }
+
     public static readonly Side[] Sides = { Side.North, Side.East, Side.South, Side.West };
     public static readonly Ports Shut = new(Port.Closed, Port.Closed, Port.Closed, Port.Closed);
 
@@ -25,7 +37,7 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
     // on the next machine. Keep explicit closures and forced links intact.
     public Ports Unplug(Side side) => this[side] == Port.Link ? this
         : Set(side, this[side] == Port.Closed ? Port.Closed : Port.Auto)
-            with { Rules = Rules.Set(side, default) };
+            with { Rules = Rules.Set(side, default), ReceiveRules = ReceiveRules.Set(side, default) };
 
     public static int Bit(Side side) => 1 << ((int)side - 1);
 
@@ -52,7 +64,7 @@ internal readonly record struct Ports(Port North, Port East, Port South, Port We
         foreach (Side side in Sides)
         {
             int value = data[(int)side] - '0';
-            if (value < 0 || value > (int)Port.Closed) return Shut;
+            if (value < 0 || value > (int)Port.Both) return Shut;
             // Old Send ports are now receiving Auto ports. Keep Closed at its saved value.
             result = result.Set(side, value == 3 ? Port.Auto : (Port)value);
         }

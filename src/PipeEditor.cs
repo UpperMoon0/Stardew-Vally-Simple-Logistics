@@ -21,7 +21,17 @@ internal static class PipeEditor
         }
         foreach (var side in Ports.Sides)
         {
-            if (!location.Objects.TryGetValue(Network.Next(tile, side), out var obj)) continue;
+            if (FarmPort.At(location, ModEntry.Neighbor(location, tile, side)) is not { } obj) continue;
+            if (obj is FarmPort port)
+            {
+                string key = "Building/" + port.Label;
+                neighbors[side] = key;
+                icons[key] = ItemRegistry.Create(port.Icon);
+                Sample(port.Catch);
+                if (port.Output is { } output)
+                    foreach (var product in output.Items) Sample(product);
+                continue;
+            }
             if (obj.ItemId != PipeAssets.Id && !Production.Endpoint(obj)) continue;
             neighbors[side] = obj.QualifiedItemId;
             if (obj.ItemId == PipeAssets.Id) pipeSides.Add(side);
@@ -35,12 +45,13 @@ internal static class PipeEditor
         foreach (var id in neighbors.Values)
             if (!icons.ContainsKey(id)) icons[id] = ItemRegistry.Create(id);
         foreach (var side in Ports.Sides)
-            foreach (var id in ports.Rules[side].Items ?? Array.Empty<string>())
+            foreach (var id in (ports.Rules[side].Items ?? Array.Empty<string>()).Concat(ports.ReceiveRules[side].Items ?? Array.Empty<string>()))
                 if (!icons.ContainsKey(id)) icons[id] = ItemRegistry.Create(id);
 
         var labels = new Dictionary<string,string>();
         string Label(string id)
         {
+            if (id.StartsWith("Building/")) return id[9..];
             if (labels.TryGetValue(id, out var label)) return label;
             return labels[id] = icons.TryGetValue(id, out var icon) ? icon.DisplayName
                 : ItemRegistry.GetData(id)?.DisplayName ?? id;
@@ -66,7 +77,7 @@ internal static class PipeEditor
         {
             nearby[tile] = draft;
             var map = new Network(nearby.Select(p => (p.Key, p.Value)),
-                pos => location.Objects.TryGetValue(pos, out var obj) ? obj : null);
+                pos => FarmPort.At(location, pos), pos => ModEntry.Water(location, pos));
             return map.Visible[tile];
         }
 

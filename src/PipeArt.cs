@@ -62,7 +62,7 @@ internal static class PipeArt
             PaintJoint(sheet, mask, true);
         }
         foreach (Side side in Ports.Sides)
-        foreach (Port mode in new[] { Port.Pull, Port.Auto, Port.Closed })
+        foreach (Port mode in new[] { Port.Pull, Port.Auto, Port.Closed, Port.Both })
         {
             var bounds = Arrow(side, mode);
             for (int y = 0; y < 16; y++)
@@ -72,7 +72,10 @@ internal static class PipeArt
         }
         for (int y = 0; y < Fitting.Height; y++)
         for (int x = 0; x < Fitting.Width; x++)
+        {
             sheet[(Fitting.Y + y) * Width + Fitting.X + x] = Ink(FittingRows[y][x]);
+            sheet[(DualFitting.Y + y) * Width + DualFitting.X + x] = Ink(DualRows[y][x]);
+        }
         return sheet;
     }
 
@@ -89,6 +92,8 @@ internal static class PipeArt
 
     // Spare atlas cell following the twelve directional markers.
     private static readonly Rectangle Fitting = new(13 * 16, 64, 8, 4);
+    private static readonly Rectangle DualFitting = new(14 * 16, 64, 8, 4);
+    private static readonly string[] DualRows = { ".######.", "#hdyydg#", "#dyhygd#", ".######." };
     private static readonly string[] FittingRows =
     {
         ".######.",
@@ -103,13 +108,13 @@ internal static class PipeArt
     public static (Rectangle Source, Vector2 Offset, float Depth) PullFitting(
         Side side, Ports visible, bool chest, float depth)
     {
-        var source = Arrow(side, Port.Pull);
+        var source = Arrow(side, visible[side] == Port.Both ? Port.Both : Port.Pull);
         if (side == Side.South && (!chest || visible.Bridge
             || visible.East != Port.Closed || visible.West != Port.Closed))
         {
             // Four rows at the very end of the pipe, including the upward
             // chevron. Render immediately above the adjacent object's base.
-            return (Fitting, new Vector2(16, 48), depth + 128f / 20000f);
+            return (visible[side] == Port.Both ? DualFitting : Fitting, new Vector2(16, 48), depth + 128f / 20000f);
         }
         return (source, PullOffset(side, chest), depth + .000004f);
     }
@@ -117,10 +122,13 @@ internal static class PipeArt
     public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)
     {
         if ((missing & Ports.Bit(side)) != 0) return Arrow(side, Port.Closed);
-        return mode == Port.Pull || (hover && mode == Port.Auto) ? Arrow(side, mode) : null;
+        return mode is Port.Pull or Port.Both || (hover && mode == Port.Auto) ? Arrow(side, mode) : null;
     }
 
-    public static Rectangle Arrow(Side side, Port mode) =>
+    public static Rectangle Straight(Side side) => Joint(Pipe.Offset(side).X == 0 ? 5 : 10, false);
+
+    public static Rectangle Arrow(Side side, Port mode) => mode == Port.Both
+        ? new Rectangle(((int)side + 1)*16, 0, 16, 16) :
         new(((int)side + (mode == Port.Pull ? 0 : mode == Port.Auto ? 4 : 8)) * 16, 64, 16, 16);
 
     private static Rectangle Joint(int mask, bool bridge) =>
@@ -138,7 +146,7 @@ internal static class PipeArt
     // endpoint tile gets this short sleeve, never a closed or pipe-to-pipe edge.
     public static (Rectangle Source, Vector2 Offset)? Sleeve(Side side, Port mode)
     {
-        if (mode is not (Port.Pull or Port.Auto)) return null;
+        if (mode is not (Port.Pull or Port.Auto or Port.Both)) return null;
         var (dx,dy) = Pipe.Offset(side);
         var strip = Joint(dx == 0 ? 5 : 10, false);
         if (dx == 0) strip.Height = 4;
@@ -289,6 +297,20 @@ internal static class PipeArt
         ".##.."
     };
 
+    private static readonly string[] Dual =
+    {
+        ".##..",
+        "#yh#.",
+        "#hdy#",
+        "#dhy#",
+        "#ydy#",
+        "#ydy#",
+        "#yhd#",
+        "#gdc#",
+        "#cb#.",
+        ".##.."
+    };
+
     private static readonly string[] Fault =
     {
         ".##..",
@@ -307,11 +329,11 @@ internal static class PipeArt
     {
         float depth = 8 - Vector2.Dot(pixel, side);
         float width = Math.Abs(side.X == 0 ? pixel.X : pixel.Y);
-        if (mode is Port.Pull or Port.Closed)
+        if (mode is Port.Pull or Port.Closed or Port.Both)
         {
             if (width >= 5 || depth >= 5) return '.';
             int row = (int)((side.X == 0 ? pixel.X : pixel.Y) + 4.5f);
-            return (mode == Port.Pull ? Intake : Fault)[row][(int)depth];
+            return (mode == Port.Pull ? Intake : mode == Port.Both ? Dual : Fault)[row][(int)depth];
         }
         if (width >= 2) return '.';
         float delta = depth - width - 1;

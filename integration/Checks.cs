@@ -3,6 +3,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewValley;
+using StardewValley.Buildings;
+using StardewValley.TerrainFeatures;
 using StardewValley.Locations;
 using StardewValley.Menus;
 using StardewValley.Objects;
@@ -176,6 +178,227 @@ public sealed class Checks : Mod
         previous = pipe.modData[revision];
         entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(1,1) });
         Require(previous != pipe.modData[revision], "Removing default Receive invalidates stale editors");
+
+        var pot = new CrabPot();
+        room.Objects.Add(new Vector2(12,1), pot);
+        var baitBox = new Chest(true);
+        baitBox.Items.Add(ItemRegistry.Create("(O)685", 2));
+        long owner = pot.owner.Value;
+        Require(Move(baitBox,pot) && pot.bait.Value?.Stack == 1 && baitBox.Items[0].Stack == 1
+            && !Move(baitBox,pot) && pot.owner.Value == owner, "Crab pot bait and owner");
+        void RefreshPot() => entry.GetMethod("RefreshPot", flags)!.Invoke(null, new object[]{pot});
+        pot.tileIndexToShow = 710;
+        RefreshPot();
+        Require(pot.tileIndexToShow == 713, "Remote bait sprite");
+        pot.lidFlapping = true;
+        pot.tileIndexToShow = 711;
+        RefreshPot();
+        Require(pot.tileIndexToShow == 711, "Manual lid animation preserved");
+        pot.lidFlapping = false;
+        pot.heldObject.Value = ItemRegistry.Create<Obj>("(O)717");
+        pot.tileIndexToShow = 714;
+        pot.readyForHarvest.Value = true;
+        Require(Move(pot,baitBox) && pot.bait.Value == null && pot.heldObject.Value == null
+            && !pot.readyForHarvest.Value && pot.tileIndexToShow == 710 && baitBox.Items.CountItemStacks() == 2,
+            "Crab pot empty and reset");
+        pot.tileIndexToShow = 714;
+        pot.shakeTimer = 2500;
+        RefreshPot();
+        Require(pot.tileIndexToShow == 710 && pot.shakeTimer == 0, "Remote collection clears shake and catch sprite");
+        Require(Move(baitBox,pot) && baitBox.Items.CountItemStacks() == 1 && pot.bait.Value != null,
+            "Crab pot rebait");
+        // Use actual farm water properties, but never touch a player's farm.
+        var shore = new GameLocation { map = Game1.content.Load<xTile.Map>("Maps/Farm") };
+        var bank = (from x in Enumerable.Range(3,shore.map.Layers[0].LayerWidth - 7)
+                    from y in Enumerable.Range(3,shore.map.Layers[0].LayerHeight - 7)
+                    where !shore.isWaterTile(x-1,y) && !shore.isWaterTile(x,y)
+                        && shore.isWaterTile(x+2,y) && CrabPot.IsValidCrabPotLocationTile(shore,x+3,y)
+                    select new Vector2(x,y)).First();
+        var bankPipe = ItemRegistry.Create<Obj>("(BC)" + pipeId);
+        var trap = new CrabPot();
+        var suppliesBox = new Chest(true);
+        suppliesBox.Items.Add(ItemRegistry.Create("(O)685", 3));
+        var waterTile = bank + new Vector2(3,0);
+        shore.Objects.Add(bank, bankPipe);
+        shore.Objects.Add(waterTile, trap);
+        shore.Objects.Add(bank - Vector2.UnitX, suppliesBox);
+        bankPipe.modData[modes] = "J4545";
+        bankPipe.modData["NsTut.Automation/ReceiveRules"] = pipe.modData["NsTut.Automation/Rules"];
+        var invalid = settings.Invoke(null,new object[]{bankPipe})!;
+        Require((string)invalid.GetType().GetMethod("Encode")!.Invoke(invalid,null)! == "J4444", "Missing primary Both rules fail closed");
+        bankPipe.modData["NsTut.Automation/Rules"] = pipe.modData["NsTut.Automation/Rules"];
+        entry.GetMethod("RepairPulls", flags)!.Invoke(null, new object[] { shore,bank,bankPipe });
+        Require(bankPipe.modData[modes] == "J4545", "Keep shore connection during reload");
+        var network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { shore })!;
+        var turns = Activator.CreateInstance(ModType("Network+Rotation"));
+        void Tick() => network.GetType().GetMethod("Run")!.Invoke(network, new object?[] { turns,null,0L,0 });
+        Tick();
+        Require(trap.bait.Value != null && suppliesBox.Items[0].Stack == 2, "Shoreline bait across water");
+        trap.heldObject.Value = ItemRegistry.Create<Obj>("(O)717");
+        trap.readyForHarvest.Value = true;
+        Tick();
+        Tick();
+        Require(trap.bait.Value != null && trap.heldObject.Value == null && suppliesBox.Items[0].Stack == 1
+            && suppliesBox.Items[1]?.QualifiedItemId == "(O)717", "Both returns catch and reloads bait");
+        shore.Objects.Add(bank + Vector2.UnitX, ItemRegistry.Create<Obj>("(BC)71"));
+        shore.Objects.Remove(waterTile);
+        entry.GetMethod("UnplugShore", flags)!.Invoke(null,new object[]{shore,waterTile});
+        Require(bankPipe.modData[modes] == "J4045", "Removing distant pot resets only its end");
+
+        // Isolated farm with real building definitions, inventories and conversion rules.
+        var farm = new Farm { map = shore.map };
+        var station = new Vector2(8,8);
+        var feeder = ItemRegistry.Create<Obj>("(BC)" + pipeId);
+        var depot = new Chest(true);
+        farm.Objects.Add(station, feeder);
+        farm.Objects.Add(station - Vector2.UnitX, depot);
+        var edge = station + Vector2.UnitX;
+        Building Install(string type)
+        {
+            farm.buildings.Clear();
+            var building = Building.CreateInstanceFromId(type, edge - Vector2.UnitY);
+            building.LoadFromBuildingData(building.GetData(), forConstruction: true);
+            building.daysOfConstructionLeft.Value = 0;
+            farm.buildings.Add(building);
+            feeder.modData[modes] = "J4545";
+            feeder.modData["NsTut.Automation/Rules"] = pipe.modData["NsTut.Automation/Rules"];
+            feeder.modData["NsTut.Automation/ReceiveRules"] = bankPipe.modData["NsTut.Automation/ReceiveRules"];
+            entry.GetMethod("RepairPulls", flags)!.Invoke(null, new object[] { farm,station,feeder });
+            Require(feeder.modData[modes] == "J4545", type + " edge recognized");
+            network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+            turns = Activator.CreateInstance(ModType("Network+Rotation"));
+            return building;
+        }
+        void DrawEditor(string kind)
+        {
+            var draft = settings.Invoke(null,new object[]{feeder});
+            var editor = (IClickableMenu)create.Invoke(null,new object?[]{farm,station,draft,null})!;
+            Require(editor.width <= Game1.uiViewport.Width && editor.height <= Game1.uiViewport.Height,kind + " editor bounds");
+            editor.receiveLeftClick(editor.xPositionOnScreen + 286 * editor.width / 752,
+                editor.yPositionOnScreen + 215 * editor.height / 550, false);
+            using var batch = new SpriteBatch(Game1.graphics.GraphicsDevice);
+            batch.Begin(samplerState: SamplerState.PointClamp);
+            editor.draw(batch);
+            batch.End();
+        }
+        const string machineKey = "NsTut.Automation/Machine";
+        var buildingLayout = Activator.CreateInstance(ModType("Layout"));
+        void Sync() => entry.GetMethod("SyncMachines",flags)!.Invoke(null,new[]{farm,buildingLayout,network});
+        var mill = Install("Mill");
+        Sync();
+        Require(mill.modData[machineKey].StartsWith("B"), "Co-op mill protects both directions");
+        DrawEditor("Mill");
+        var recipe = mill.GetData().ItemConversions.First();
+        var hopper = mill.GetBuildingChest(recipe.SourceChest);
+        var flour = mill.GetBuildingChest(recipe.DestinationChest);
+        depot.Items.Add(ItemRegistry.Create("(O)388"));
+        depot.Items.Add(ItemRegistry.Create("(O)262",2));
+        Tick();
+        Require(hopper.Items.Count == 1 && hopper.Items[0].ItemId == "262" && depot.Items[1].Stack == 1,
+            "Mill accepts wheat and skips wood");
+        var wheatRecipe = mill.GetItemConversionForItem(hopper.Items[0], hopper);
+        mill.CheckItemConversionRule(wheatRecipe, new StardewValley.Internal.ItemQueryContext(farm,null,null,"Mill integration"));
+        Require(flour.Items.Any(i => i.ItemId == "246"), "Native wheat conversion");
+        var previousMenu = Game1.activeClickableMenu;
+        try
+        {
+            Game1.activeClickableMenu = new ItemGrabMenu(flour.Items);
+            Tick();
+            Require(flour.Items.Any(i => i.ItemId == "246"), "Open mill collection menu blocks extraction");
+        }
+        finally { Game1.activeClickableMenu = previousMenu; }
+        Tick();
+        Require(flour.Items.Count == 0 && depot.Items.Any(i => i.ItemId == "246"), "Mill returns flour");
+        var pond = (FishPond)Install("Fish Pond");
+        Sync();
+        Require(pond.modData[machineKey].StartsWith("H"), "Co-op pond protects only harvest");
+        feeder.modData[modes] = "J4240";
+        network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+        DrawEditor("Pond");
+        pond.output.Value = ItemRegistry.Create("(O)812",2);
+        Tick();
+        Require(pond.output.Value == null && depot.Items.Any(i => i.ItemId == "812" && i.Stack == 2), "Pond harvest");
+        pond.output.Value = ItemRegistry.Create("(O)812");
+        pond.tileX.Value += 8;
+        Tick();
+        Require(pond.output.Value != null, "Moved pond no longer reachable");
+        network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+        Sync();
+        Require(!pond.modData.ContainsKey(machineKey), "Moved pond releases co-op guard");
+        if (!Game1.player.team.useSeparateWallets.Value)
+        {
+            farm.buildings.Clear();
+            var shipping = Building.CreateInstanceFromId("Shipping Bin",edge);
+            shipping.daysOfConstructionLeft.Value = 0;
+            farm.buildings.Add(shipping);
+            feeder.modData[modes] = "J4040";
+            DrawEditor("Shipping");
+            feeder.modData[modes] = "J4042";
+            var adapter = (Obj)ModType("FarmPort").GetMethod("At",flags)!.Invoke(null,new object[]{farm,edge})!;
+            var shippingBin = farm.getShippingBin(Game1.MasterPlayer);
+            network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+            Tick();
+            Require(!Move(depot,adapter) && shippingBin.Count == 0, "No default sales");
+            var deny = Activator.CreateInstance(rule,0,true,new string[]{"(O)388"});
+            Require(!(bool)move.Invoke(null,new[]{depot,adapter,empty,deny})! && shippingBin.Count == 0, "Block lists cannot sell");
+            var allow = Activator.CreateInstance(rule,0,false,new string[]{"(O)812"});
+            var rules = Activator.CreateInstance(ModType("Routing"),empty,allow,empty,empty)!;
+            feeder.modData["NsTut.Automation/Rules"] = (string)rules.GetType().GetMethod("Encode")!.Invoke(rules,null)!;
+            network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+            Tick();
+            Require(shippingBin.Count == 0, "An inherited Allow list cannot ship");
+            var editType = ModType("PipeEdit");
+            var binEdit = Activator.CreateInstance(editType)!;
+            void Set(string key, object value) => editType.GetProperty(key)!.SetValue(binEdit,value);
+            bool SaveBin() => (bool)entry.GetMethod("SaveEdit", flags)!.Invoke(null, new[]{farm,binEdit})!;
+            Set("X",(int)station.X);
+            Set("Y",(int)station.Y);
+            Set("Location",farm.NameOrUniqueName);
+            Set("Modes",feeder.modData[modes]);
+            Set("Rules",feeder.modData["NsTut.Automation/Rules"]);
+            Set("Revision",feeder.modData[revision] = Guid.NewGuid().ToString("N"));
+            Require(!SaveBin(), "Open editor cannot transfer settings onto a new shipping bin");
+            Set("ShippingBins",entry.GetMethod("ShippingBins",flags)!.Invoke(null,new object[]{farm,station})!);
+            Require(SaveBin(), "Save bin-specific rule");
+            network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { farm })!;
+            Tick();
+            Require(shippingBin.Count == 1
+                && shippingBin[0].ItemId == "812" && depot.Items.Single(i => i.ItemId == "812").Stack == 1, "Allowlisted shipping");
+
+            // Clearing a bin list changes the farmhand's manual harvest guard
+            // even though neither end changes its visible mode.
+            var sourceTile = station - Vector2.UnitX;
+            farm.Objects.Remove(sourceTile);
+            farm.Objects.Add(sourceTile,ItemRegistry.Create<Obj>("(BC)105"));
+            var remote = Activator.CreateInstance(ModType("Layout"))!;
+            var mapField = remote.GetType().GetField("Map")!;
+            bool ScanGuard()
+            {
+                var view = entry.GetMethod("ScanView",flags)!.Invoke(null,new[]{farm,remote})!;
+                mapField.SetValue(remote,view);
+                return (bool)view.GetType().GetMethod("Automates",BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(view,new object[]{sourceTile,true})!;
+            }
+            Require(ScanGuard(),"Farmhand sees active tapper route");
+            Set("Revision",feeder.modData[revision]);
+            Set("Rules",pipe.modData["NsTut.Automation/Rules"]);
+            Require(SaveBin() && feeder.modData[modes] == "J4042","Clear shipping list without changing modes");
+            entry.GetMethod("RefreshView",flags)!.Invoke(null,new[]{remote});
+            Require(mapField.GetValue(remote) == null && !ScanGuard(),"Filter change releases farmhand harvest guard");
+        }
+        var treeTile = new Vector2(12,13);
+        var oak = new Tree("1",5);
+        farm.terrainFeatures.Add(treeTile,oak);
+        foreach (string id in new[]{"105","264"})
+        {
+            var tapper = ItemRegistry.Create<Obj>("(BC)" + id);
+            farm.Objects.Add(treeTile,tapper);
+            tapper.heldObject.Value = ItemRegistry.Create<Obj>("(O)725");
+            tapper.readyForHarvest.Value = true;
+            Require(Move(tapper,depot) && !tapper.readyForHarvest.Value && tapper.heldObject.Value != null
+                && tapper.MinutesUntilReady > 0, "Tapper restarts " + id);
+            farm.Objects.Remove(treeTile);
+        }
 
         var press = Place(6,"16");
         press.heldObject.Value = ItemRegistry.Create<Obj>("(O)424");

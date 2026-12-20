@@ -157,7 +157,7 @@ internal static class ReviewChecks
             menu.gameWindowSizeChanged(original,view);
             void Click(int x,int y) => menu.receiveLeftClick(menu.xPositionOnScreen+x*menu.width/752,
                 menu.yPositionOnScreen+y*menu.height/550);
-            Click(535,175);
+            Click(490,175);
             Click(380,390);
             Click(480,492);
             Click(631,495);

@@ -3,13 +3,14 @@ using StardewValley.Inventories;
 namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
-    internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Item { Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
+    internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Object { Category = (this as Object)?.Category ?? 0, Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
     internal class Object : Item
     {
         public static Inventory? autoLoadFrom;
         public Field<Object?> heldObject = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
-        public int MinutesUntilReady, Loads;
+        public int Category, MinutesUntilReady, Loads;
+        public bool IsTapper() => QualifiedItemId is "(BC)105" or "(BC)264";
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
@@ -42,7 +43,7 @@ namespace StardewValley
     }
     internal class CostData { public string ItemId => "382"; }
     internal class Data { public List<CostData>? AdditionalConsumedItems; public object StatsToIncrementWhenHarvested => new(); }
-    internal static partial class Game1 { public static object player => new(); }
+    internal static partial class Game1 { public static object player => new(); public static object MasterPlayer => player; }
 }
 
 namespace StardewValley.GameData.Machines
@@ -56,6 +57,13 @@ namespace StardewValley.GameData.Machines
 
 namespace StardewValley.Objects
 {
+    internal class CrabPot : Object
+    {
+        public Field<Object?> bait = new();
+        public bool lidFlapping, Luremaster;
+        public int tileIndexToShow, shakeTimer;
+        public bool NeedsBait(object player) => !Luremaster && bait.Value == null;
+    }
     internal class WoodChipper : Object { public Field<Object?> depositedItem = new(); }
     internal class Chest : Object
     {
@@ -89,3 +97,19 @@ namespace StardewValley.Inventories { internal sealed class Inventory : List<Sta
         public new bool Contains(StardewValley.Item item) => item != null && base.Contains(item);
         public int CountItemStacks() => this.Count(item => item != null);
     } }
+
+namespace NsTut.Automation
+{
+    internal sealed class FarmPort : StardewValley.Object
+    {
+        public Microsoft.Xna.Framework.Vector2 Anchor { get; init; }
+        public StardewValley.Objects.Chest? Output { get; init; }
+        public StardewValley.Object? Catch { get; set; }
+        public bool Locked { get; init; }
+        public bool Shipping { get; init; }
+        public bool Pond { get; init; }
+        public void Collected() => Catch = null;
+        public bool Deposit(StardewValley.Object item, Rule rule) => false;
+        public static void RestartTapper(StardewValley.Object machine, StardewValley.Object product) { }
+    }
+}
