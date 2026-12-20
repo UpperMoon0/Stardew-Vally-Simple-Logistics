@@ -1,5 +1,16 @@
-param([string]$GamePath = 'D:\SteamLibrary\steamapps\common\Stardew Valley')
+param([string]$GamePath = $env:STARDEW_GAME_PATH)
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($GamePath)) {
+    $GamePath = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 413150' -Name InstallLocation -ErrorAction SilentlyContinue
+}
+if ([string]::IsNullOrWhiteSpace($GamePath)) {
+    throw 'Specify -GamePath or set STARDEW_GAME_PATH to the Stardew Valley installation with SMAPI.'
+}
+foreach ($assembly in 'Stardew Valley.dll', 'StardewModdingAPI.dll', 'StardewValley.GameData.dll', 'smapi-internal\0Harmony.dll') {
+    if (-not (Test-Path -LiteralPath (Join-Path $GamePath $assembly) -PathType Leaf)) {
+        throw "Missing $assembly under $GamePath. Check the Stardew Valley and SMAPI installation."
+    }
+}
 Set-Location "$PSScriptRoot/.."
 $version = (Get-Content src/manifest.json -Raw | ConvertFrom-Json).Version
 if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
