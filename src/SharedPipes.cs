@@ -12,6 +12,7 @@ internal sealed class PipeEdit
     public string Modes { get; set; } = "";
     public string Rules { get; set; } = "";
 
+    public Guid[] ShippingBins { get; set; } = new Guid[4];
     public string? ReceiveRules { get; set; }
 
     public bool TryApply(string location, string? revision, out Ports ports)

@@ -21,6 +21,7 @@ public sealed class ModEntry : Mod
     private const string ReceiveKey = "NsTut.Automation/ReceiveRules";
     private const string RulesKey = "NsTut.Automation/Rules";
     private const string PortsKey = "NsTut.Automation/Ports";
+    private const string ShippingKey = "NsTut.Automation/Shipping/";
     private const string RevisionKey = "NsTut.Automation/Revision";
     private const string Guard = "Guard/1", Ready = "Ready/1";
     private const string Edit = "Edit/1", Conflict = "Conflict/1", Flow = "Flow/1";
@@ -87,7 +88,7 @@ public sealed class ModEntry : Mod
             pos => Water(location, pos));
 
     private static Network Scan(GameLocation location) => new(
-        location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, Settings(pair.Value))),
+        location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, ConnectedSettings(location, pair.Key, pair.Value))),
         tile => FarmPort.At(location, tile), pos => Water(location, pos))
     {
         ReportFailure = (tile, error) => log.LogOnce(
@@ -232,8 +233,15 @@ public sealed class ModEntry : Mod
     // show a catch after the host has harvested and rebaited the pot.
     private static void RefreshPot(CrabPot __instance)
     {
-        if (__instance.heldObject.Value == null && !__instance.lidFlapping && __instance.tileIndexToShow == 714)
-            __instance.tileIndexToShow = __instance.bait.Value == null ? 710 : 713;
+        if (__instance.lidFlapping) return;
+        if (__instance.heldObject.Value != null)
+        {
+            __instance.tileIndexToShow = 714;
+            return;
+        }
+        __instance.tileIndexToShow = __instance.bait.Value == null ? 710 : 713;
+        __instance.shakeTimer = 0;
+        __instance.shake = Vector2.Zero;
     }
 
     private static bool AllowHarvest(Placed __instance, Farmer __0, bool __1)
@@ -308,9 +316,31 @@ public sealed class ModEntry : Mod
         obj.modData.TryGetValue(OutputKey, out var output);
         obj.modData.TryGetValue(RulesKey, out var encoded);
         obj.modData.TryGetValue(ReceiveKey, out var secondary);
-        return (secondary != null || data?.Contains('5') != true) && Routing.TryRead(encoded, out var rules)
+        return ((encoded != null && secondary != null) || data?.Contains('5') != true) && Routing.TryRead(encoded, out var rules)
             && Routing.TryRead(secondary, out var receive)
             ? Ports.Read(data, pull, output) with { Rules = rules, ReceiveRules = receive } : Ports.Shut;
+    }
+
+    // An Allow list for bait, storage or a different bin must never become a
+    // sale instruction. Bind each side to the saved building identity.
+    private static Guid BinAt(GameLocation location, Vector2 tile, Side side) =>
+        FarmPort.At(location, Network.Next(tile, side)) is FarmPort { Shipping: true } bin
+            ? bin.BuildingId : Guid.Empty;
+
+    private static Guid[] ShippingBins(GameLocation location, Vector2 tile) =>
+        Ports.Sides.Select(side => BinAt(location, tile, side)).ToArray();
+
+    private static Ports ConnectedSettings(GameLocation location, Vector2 tile, Placed pipe)
+    {
+        var ports = Settings(pipe);
+        foreach (var side in Ports.Sides)
+        {
+            var bin = BinAt(location, tile, side);
+            pipe.modData.TryGetValue(ShippingKey + side, out var saved);
+            if (bin == Guid.Empty ? saved != null : saved != bin.ToString("N"))
+                ports = ports.Unplug(side);
+        }
+        return ports;
     }
 
     // Big craftables normally render a half-scale 16x32 cell. Use a square icon
@@ -437,13 +467,28 @@ public sealed class ModEntry : Mod
 
     private bool Apply(GameLocation location, PipeEdit edit)
     {
-        if (!location.Objects.TryGetValue(new Vector2(edit.X, edit.Y), out var obj) || !IsPipe(obj)
+        if (!SaveEdit(location, edit)) return false;
+        Layouts.GetOrCreateValue(location).Reset();
+        Active.Add(location);
+        return true;
+    }
+
+    private static bool SaveEdit(GameLocation location, PipeEdit edit)
+    {
+        var tile = new Vector2(edit.X, edit.Y);
+        if (!location.Objects.TryGetValue(tile, out var obj) || !IsPipe(obj)
             || !obj.modData.TryGetValue(RevisionKey, out var revision)
             || !edit.TryApply(location.NameOrUniqueName, revision, out var ports)) return false;
 
+        var bins = ShippingBins(location, tile);
+        if (edit.ShippingBins is not { Length: 4 } || !bins.SequenceEqual(edit.ShippingBins)) return false;
+        foreach (var side in Ports.Sides)
+        {
+            var bin = bins[(int)side - 1];
+            if (bin == Guid.Empty) obj.modData.Remove(ShippingKey + side);
+            else obj.modData[ShippingKey + side] = bin.ToString("N");
+        }
         Store(obj, ports);
-        Layouts.GetOrCreateValue(location).Reset();
-        Active.Add(location);
         return true;
     }
 
@@ -455,7 +500,9 @@ public sealed class ModEntry : Mod
             for (int distance = 1; distance <= Network.Reach; distance++)
             {
                 pos = Network.Next(pos, Ports.Opposite(side));
-                if (!location.Objects.TryGetValue(pos, out var pipe)) continue;
+                // An ordinary obstruction can hide an existing shoreline link.
+                // A closer endpoint or pipe owns its own connection.
+                if (FarmPort.At(location, pos) is not { } pipe || (!IsPipe(pipe) && !Production.Endpoint(pipe))) continue;
                 if (distance > 1 && IsPipe(pipe) && (distance == 2 || Water(location, Network.Next(removed, Ports.Opposite(side)))))
                     Store(pipe, Settings(pipe).Unplug(side));
                 break;
@@ -518,11 +565,12 @@ public sealed class ModEntry : Mod
             Game1.showRedMessage("Waiting for this pipe to sync. Try again shortly.");
             return;
         }
-        Game1.activeClickableMenu = PipeEditor.Create(location, tile, Settings(obj), pipe =>
+        var bins = ShippingBins(location, tile);
+        Game1.activeClickableMenu = PipeEditor.Create(location, tile, ConnectedSettings(location, tile, obj), pipe =>
         {
             var edit = new PipeEdit {
                 Location = location.NameOrUniqueName, X = (int)tile.X, Y = (int)tile.Y,
-                Revision = revision, Modes = pipe.Encode(), Rules = pipe.Rules.Encode(), ReceiveRules = pipe.ReceiveRules.Encode()
+                Revision = revision, ShippingBins = bins, Modes = pipe.Encode(), Rules = pipe.Rules.Encode(), ReceiveRules = pipe.ReceiveRules.Encode()
             };
             if (Game1.currentLocation != location) Changed();
             else if (!Context.IsMainPlayer)
@@ -574,6 +622,7 @@ public sealed class ModEntry : Mod
     {
         var location = Game1.currentLocation;
         var tile = new Vector2(entry.X, entry.Y);
+        if (FarmPort.At(location, tile) is FarmPort { MenuOpen: true }) return false;
         var data = location.Objects.TryGetValue(tile, out var machine) ? machine.modData : location.getBuildingAt(tile)?.modData;
         return data?.TryGetValue(MachineSync.Key, out var stamp) == true && stamp == entry.Stamp;
     }

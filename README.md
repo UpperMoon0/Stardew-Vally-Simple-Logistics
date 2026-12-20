@@ -103,7 +103,7 @@ Place a pipe directly beside the building footprint or tapped tree trunk. Multip
 
 - **Mill your crops.** Connect a pipe to any edge of a completed mill. Set the mill and chest to Both to send eligible crops and collect finished goods after overnight processing.
 - **Collect pond and tree products.** Choose Pull beside a fish pond, tapper or heavy tapper. Stock fish and complete pond requests by hand.
-- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds.
+- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
 
 Ponds and tappers start on **Idle**. Pull collects the pond bucket without manual fishing XP and lets a tapped tree start its next cycle after collection. If storage fills up, the remaining product stays in place. Mini-shipping bins are unsupported.
 

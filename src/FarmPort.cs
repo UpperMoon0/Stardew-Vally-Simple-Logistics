@@ -17,6 +17,7 @@ internal sealed class FarmPort : Placed
     private readonly GameLocation location;
     private FarmPort(Building building, GameLocation location) => (this.building, this.location) = (building, location);
     internal Vector2 Anchor => new(building.tileX.Value, building.tileY.Value);
+    internal Guid BuildingId => building.id.Value;
     internal bool Shipping => building is ShippingBin;
     internal bool Pond => building is FishPond;
     internal string Label => building.buildingType.Value;
@@ -43,7 +44,10 @@ internal sealed class FarmPort : Placed
     }
 
     internal Chest? Output => MillChest(false);
-    internal bool Locked => Output?.GetMutex().IsLocked() == true || MillChest(true)?.GetMutex().IsLocked() == true;
+    // Vanilla mill collection can open a grab menu without locking the chest.
+    internal bool MenuOpen => Game1.activeClickableMenu is StardewValley.Menus.ItemGrabMenu menu
+        && Output is { } output && ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory, output.Items);
+    internal bool Locked => MenuOpen || Output?.GetMutex().IsLocked() == true || MillChest(true)?.GetMutex().IsLocked() == true;
     internal Placed? Catch => (building as FishPond)?.output.Value as Placed;
     internal void Collected() => ((FishPond)building).output.Value = null;
 
