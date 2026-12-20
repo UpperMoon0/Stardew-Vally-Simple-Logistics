@@ -148,6 +148,8 @@ dotnet run --project tests
 dotnet build src -c Release
 ```
 
+For a CI build, run `./ci/build.ps1` in PowerShell. It uses `-GamePath`, then `STARDEW_GAME_PATH`, then the Steam installation registered on Windows. The build checks the game and SMAPI assemblies before compiling.
+
 To install into the game's Mods folder, run the following with your game path. Omit the GamePath argument if auto-detection works.
 
 ```powershell
