@@ -14,7 +14,7 @@ foreach ($assembly in 'Stardew Valley.dll', 'StardewModdingAPI.dll', 'StardewVal
 Set-Location "$PSScriptRoot/.."
 $version = (Get-Content src/manifest.json -Raw | ConvertFrom-Json).Version
 if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
-foreach ($file in "changelog/$version.md", "curseforge.md") {
+foreach ($file in "changelog/$version.md", "CURSEFORGE.md") {
     if ([string]::IsNullOrWhiteSpace((Get-Content $file -Raw -Encoding UTF8))) { throw "Empty $file" }
 }
 foreach ($project in 'src','integration') {
