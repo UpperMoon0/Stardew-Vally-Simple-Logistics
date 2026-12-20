@@ -10,7 +10,12 @@ Drop your ore and coal in one chest and come back for the bars. Simple Logistics
 
 A brass arrow marks each Pull connection. If nothing moves, check for an arrow, free space at the destination and matching filters.
 
+Select **Both** to load and collect through the same pipe. Switch between **Pull rules** and **Receive rules** to set filters and priorities independently.
+
 ## Try it on your farm
+
+- **Work from the bank.** Point a land pipe straight at a crab pot up to three tiles away. Leave the gap clear. Set the pot and bait chest to Both to supply bait and bring the catch back.
+- **Use one chest.** Place a pipe between your chest and furnace. Choose Both at each end to send ore and coal and return finished bars.
 
 - **Smelt in parallel.** Run a supply line to several furnaces. Pull finished bars from the other side into a storage chest.
 - **Feed a furnace from two lines.** Set Pull on an ore chest and a charcoal kiln. Connect both to the same furnace. Coal waits in the kiln until the furnace can start a recipe. Allow coal on the kiln route and ore on the chest route.

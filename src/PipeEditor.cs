@@ -21,7 +21,7 @@ internal static class PipeEditor
         }
         foreach (var side in Ports.Sides)
         {
-            if (!location.Objects.TryGetValue(Network.Next(tile, side), out var obj)) continue;
+            if (!location.Objects.TryGetValue(ModEntry.Neighbor(location, tile, side), out var obj)) continue;
             if (obj.ItemId != PipeAssets.Id && !Production.Endpoint(obj)) continue;
             neighbors[side] = obj.QualifiedItemId;
             if (obj.ItemId == PipeAssets.Id) pipeSides.Add(side);
@@ -35,7 +35,7 @@ internal static class PipeEditor
         foreach (var id in neighbors.Values)
             if (!icons.ContainsKey(id)) icons[id] = ItemRegistry.Create(id);
         foreach (var side in Ports.Sides)
-            foreach (var id in ports.Rules[side].Items ?? Array.Empty<string>())
+            foreach (var id in (ports.Rules[side].Items ?? Array.Empty<string>()).Concat(ports.ReceiveRules[side].Items ?? Array.Empty<string>()))
                 if (!icons.ContainsKey(id)) icons[id] = ItemRegistry.Create(id);
 
         var labels = new Dictionary<string,string>();
@@ -66,7 +66,7 @@ internal static class PipeEditor
         {
             nearby[tile] = draft;
             var map = new Network(nearby.Select(p => (p.Key, p.Value)),
-                pos => location.Objects.TryGetValue(pos, out var obj) ? obj : null);
+                pos => location.Objects.TryGetValue(pos, out var obj) ? obj : null, pos => ModEntry.Water(location, pos));
             return map.Visible[tile];
         }
 

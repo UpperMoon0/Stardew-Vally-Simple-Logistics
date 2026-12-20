@@ -25,17 +25,17 @@ Animations are sent only to players in the location. Very busy networks may show
 
 ## Build a line
 
-Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. You can walk over pipes and bridges. New pipes visually connect to adjacent pipes, supported chests and machines. Only Pull extracts items. With no Pull on a connected line, nothing moves. Right-click a pipe and click a neighbor in the diagram. Choose the mode on the right, repeat for any other sides and click **Save**. In the main editor, **Cancel** and **Esc** discard changes. In the picker they return to the editor with your draft intact.
+Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on adjacent tiles, including turns. You can walk over pipes and bridges. New pipes visually connect to adjacent pipes, supported chests and machines. Pull and Both extract items. A line with only Receive connections waits for a source. Right-click a pipe and click a neighbor in the diagram. Choose the mode on the right, repeat for any other sides and click **Save**. In the main editor, **Cancel** and **Esc** discard changes. In the picker they return to the editor with your draft intact.
 
 | Neighbor | Available modes | Default behavior |
 | --- | --- | --- |
-| Chest or machine | Receive, Pull, Closed | Receive items. Pull extracts items or finished products. |
+| Chest or machine | Receive, Pull, Both, Closed | Receive items. Pull extracts items or finished products. Both does both jobs through one side. |
 | Another pipe | Auto, Connected, Closed | Auto follows the layout. Select Connected to join parallel lines deliberately. |
 | Empty tile | Auto-connect, Closed | Connect when a pipe, supported chest or machine is placed there. |
 
-Closed blocks the edge from either end. Filters and priority appear only for Receive and Pull on a chest or machine. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
+Closed blocks the edge from either end. Both has separate **Pull rules** and **Receive rules** tabs. Each tab has its own priority and item filter. A saved setting that no longer fits its neighbor stays inactive until a compatible neighbor returns or you choose a new mode.
 
-For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. Removing a chest or machine resets just that connection to Auto and clears its filter and priority. A replacement starts on Receive unless you explicitly closed that side. Closed sides stay closed. Saved Pull sides facing empty tiles reset automatically on load. A red collar with a pale X marks an unsupported or unresolved source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
+For a west-to-east line, set the first pipe's West side to Pull. Leave the other sides at their defaults. A brass collar with an inward chevron marks each connected Pull side. Removing a chest or machine resets just that connection to Auto and clears its filter and priority. A replacement starts on Receive unless you explicitly closed that side. Closed sides stay closed. Saved Pull and Both sides facing empty tiles reset automatically on load. A red collar with a pale X marks an unsupported or unresolved source. Hover to see gold Receive arrows. A turquoise pulse follows a successful transfer.
 
 ### Existing farms
 
@@ -61,7 +61,7 @@ Use a regular junction and three Receive filters to sort copper, iron and gold o
 
 ## Filtering and priority
 
-Select a chest or machine on a **Pull** or **Receive** side in the diagram. The arrow points in the direction items travel. Rules belong to that side and stay saved if you switch its mode.
+Select a chest or machine on a **Pull**, **Receive** or **Both** side in the diagram. The arrow points in the direction items travel. Rules belong to that side and stay saved if you switch its mode.
 
 1. Choose **High**, **Normal** or **Low**. Sources with higher priority get first access to limited space. The network tries higher-priority destinations before overflow storage. Within each priority level, sources still waiting go first on the next check. Successful sources move to the back together, so a separate stone delivery cannot reset the turn of two wood sources competing for space.
 2. Choose **Allow** to pass only listed items or **Block** to reject listed items. Empty lists pass everything.
@@ -85,6 +85,20 @@ Within each network these rules apply separately to Pull and Receive on the same
 - **Bridge** keeps north/south and east/west independent on the same tile. The raised horizontal pipe passes over the vertical pipe. Both can transfer at once. The lines can still meet at a junction elsewhere.
 - **Junction** connects all open pipe links. Use branches and multiple Pull and Receive sides for many-to-many routing. Use Connected to force a branch when Auto leaves a gap. A bridge and junction use the same item.
 
+## One pipe for input and output
+
+Put one pipe between a chest and a furnace. Set both ends to **Both**. Put five copper ore and one coal in the chest. The furnace loads, then returns the bar to the same chest when finished. On a larger network, set the chest’s Pull rules to allow ore and the Receive rules to allow bars. A double chevron marks Both.
+
+For two Both chests, give items a clear direction. A transfer is skipped if the same item could go straight back through the same network. For example, let one chest pull wood and receive stone, and let the other pull stone and receive wood.
+
+## Crab pots
+
+Place a pipe on land in the same row or column as a crab pot. The pipe reaches the first pot up to three tiles away, spanning one empty bank tile and then water. A placed object in the gap stops the connection. The extension is drawn automatically and cannot be picked up separately.
+
+Set the pot side and a connected bait chest to **Both**. Put bait in the chest. The pipe delivers one bait, waits for a catch, then collects it and rebaits the pot. If storage is full, the catch stays in the pot. The pot keeps its owner and respects Luremaster. Automated collection gives the stored catch without manual fishing XP, catch records or the manual double-catch bonus.
+
+Other machines and chests still need an adjacent pipe. Fish ponds, mills and shipping bins are buildings and have no pipe connection. Tappers on trees are also unsupported.
+
 ## Routing
 
 Active networks check every 250 milliseconds of unpaused real time by default. Each distinct source gets up to one successful transfer per connected network per check. A chest feeding another chest can move four items per second. Machine processing time still follows the game clock.
@@ -93,16 +107,16 @@ Change `TransferIntervalMs` in `Mods/NsTut.Automation/config.json` and restart t
 
 Locations with pipes cache their connections, endpoint groups and frequently used animation paths. Placement, removal and configuration changes invalidate the layout. An idle group backs off to a one-second retry at default speed. Chest changes wake affected groups for the next check. Long routes transfer immediately and display a traveling pulse independently of the schedule.
 
-Within a priority tier, only the destination that accepted a delivery moves to the back of the queue. Skipped destinations keep their relative order. For example, deliveries to a stone chest leave two wood chests free to alternate. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. Routing loops terminate, and a chest used as an input cannot also be an output within that same network. Separate networks can still move items back and forth through shared storage.
+Within a priority tier, only the destination that accepted a delivery moves to the back of the queue. Skipped destinations keep their relative order. For example, deliveries to a stone chest leave two wood chests free to alternate. Busy machines, full chests and incompatible pairs are skipped. Rebuilding the layout or reloading resets the order. The pulse uses the shortest pipe path among equivalent connections to the chosen inventories with the same priority and filter. Different rules and inventory priorities take precedence over distance. A source cannot send to itself. A chest that supplies this network can receive through an explicit Both side. Separate networks can still move items back and forth through shared storage.
 
 - Chest to chest moves one item from the first eligible slot that fits. For the chosen pair of chests, equal-priority Pull and Receive alternatives are checked together in slot order. If every destination rejects it, the item waits.
 - Chest to machine uses the game's hopper logic for one recipe including fuel.
-- Multiple chests, finished machine outputs or a mix of both can contribute to one recipe. Each source needs a Pull path to the same idle machine. The paths may enter on different sides. Only stack-compatible items combine. Each contribution must pass the filters along its own route. The game decides the recipe and how much to consume. For example, a furnace can draw coal directly from a ready charcoal kiln. Set Pull beside the ore chest and beside the kiln. Both routes must reach a Receive side of the same furnace. They can share a line or enter separately. The ore route must allow the primary item and the kiln route must allow coal. Coal already in the ore chest is used first. Coal waits in the kiln until a whole recipe can start, unless another destination accepts it.
+- Multiple chests, finished machine outputs or a mix of both can contribute to one recipe. Each source needs a Pull or Both path to the same idle machine. The paths may enter on different sides. Only stack-compatible items combine. Each contribution must pass the filters along its own route. The game decides the recipe and how much to consume. For example, a furnace can draw coal directly from a ready charcoal kiln. Set Pull beside the ore chest and beside the kiln. Both routes must reach a Receive or Both side of the same furnace. They can share a line or enter separately. The ore route must allow the primary item and the kiln route must allow coal. Coal already in the ore chest is used first. Coal waits in the kiln until a whole recipe can start, unless another destination accepts it.
 - Machine to chest takes finished goods only. Overflow stays in the machine.
 - Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. If the stack is insufficient, other connected sources can supply the rest. Use a buffer chest to accumulate successive batches from one machine.
 - Two wood chippers can supply a charcoal kiln when their finished stacks add up to ten wood or more. A cheese press or keg can feed a compatible cask in a valid aging location.
 
-Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines and casks. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
+Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines, casks and crab pots. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
 
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
@@ -112,8 +126,8 @@ The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is gener
 
 - **All sides closed after loading.** A missing rules record is valid for older pipes. A present record must have four directions with Priority, Exclude and Items on each. Unknown, duplicate, incomplete or invalid fields disable the pipe. Review the sides and filters before saving a fresh configuration.
 
-- **Inactive port or red collar.** Pull needs a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
-- **Connected but idle.** Confirm at least one Pull has items or finished goods and a different destination has space. Hover to check Receive arrows. Check whether either side of a pipe link is Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
+- **Inactive port or red collar.** Pull and Both need a supported chest or machine. Connected needs another pipe. Replace the neighbor or select a compatible mode and save.
+- **Connected but idle.** Confirm at least one Pull or Both side has items or finished goods and a different destination has space. Hover to check Receive arrows. Check whether either side of a pipe link is Closed. Choose Connected to join parallel lines. Use Junction where a route needs to turn across a Bridge.
 - **Recipe rejected.** Check the machine is idle, the recipe is valid there and the input stack is large enough. Keep fuel in the source chest or connect a ready charcoal kiln to the furnace. Check for a full ore batch and a route that accepts coal. Check each source filter and ensure any partial stacks can stack together.
 - **Unexpected filtering.** Check both Pull and Receive lists for the primary item. Inspect every side touching the inventory for alternative rules. Close unwanted connections and check for another network sharing the chest.
 
@@ -138,7 +152,7 @@ The tests exercise filters, priority fallback, direct handoffs, timing, idle wak
 
 ## Optional SMAPI integration checks
 
-Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior. It does not load a farm. The test mod is excluded from the release ZIP.
+Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior, and a two-way crab pot line on the farm map. It does not load a farm. The test mod is excluded from the release ZIP.
 
 ## Multiplayer checks
 

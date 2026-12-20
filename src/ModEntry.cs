@@ -16,6 +16,7 @@ public sealed class ModEntry : Mod
     private const string PullKey = "NsTut.Automation/Pull";
     private const string OutputKey = "NsTut.Automation/Output";
 
+    private const string ReceiveKey = "NsTut.Automation/ReceiveRules";
     private const string RulesKey = "NsTut.Automation/Rules";
     private const string PortsKey = "NsTut.Automation/Ports";
     private const string RevisionKey = "NsTut.Automation/Revision";
@@ -30,9 +31,16 @@ public sealed class ModEntry : Mod
 
     private static IMonitor log = null!;
 
+    internal static bool Water(GameLocation location, Vector2 tile) =>
+        location.map != null && location.isWaterTile((int)tile.X, (int)tile.Y);
+
+    internal static Vector2 Neighbor(GameLocation location, Vector2 tile, Side side) =>
+        Network.Neighbor(tile, side, pos => location.Objects.TryGetValue(pos, out var obj) ? obj : null,
+            pos => Water(location, pos));
+
     private static Network Scan(GameLocation location) => new(
         location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, Settings(pair.Value))),
-        tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null)
+        tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null, pos => Water(location, pos))
     {
         ReportFailure = (tile, error) => log.LogOnce(
             $"Transfer failed in {location.NameOrUniqueName} from {tile}. Skipping this source for this check. {error}",
@@ -40,6 +48,19 @@ public sealed class ModEntry : Mod
     };
 
     private static Texture2D? sheet;
+
+    private static bool AffectsLayout(GameLocation location, Vector2 tile, Placed obj)
+    {
+        if (IsPipe(obj) || Production.Endpoint(obj)) return true;
+        // Placing or removing a non-endpoint on the bank can block a pot.
+        foreach (var side in Ports.Sides)
+        {
+            var next = Network.Next(tile, side);
+            if (location.Objects.TryGetValue(next, out var obj1) && obj1 is CrabPot) return true;
+            if (location.Objects.TryGetValue(Network.Next(next,side), out var obj2) && obj2 is CrabPot) return true;
+        }
+        return false;
+    }
 
     public override void Entry(IModHelper helper)
     {
@@ -85,7 +106,7 @@ public sealed class ModEntry : Mod
             if (!Context.IsMainPlayer)
             {
                 if (Layouts.TryGetValue(e.Location, out var view)
-                    && e.Added.Concat(e.Removed).Any(p => IsPipe(p.Value) || Production.Endpoint(p.Value)))
+                    && e.Added.Concat(e.Removed).Any(p => AffectsLayout(e.Location, p.Key, p.Value)))
                     view.Reset();
                 return;
             }
@@ -99,11 +120,12 @@ public sealed class ModEntry : Mod
             {
                 if (!Production.Endpoint(pair.Value)) continue;
                 UnplugNeighbors(e.Location, pair.Key);
+                if (pair.Value is CrabPot) UnplugShore(e.Location, pair.Key);
             }
             bool relevant = false;
             foreach (var pair in e.Added.Concat(e.Removed))
             {
-                if (IsPipe(pair.Value) || (Active.Contains(e.Location) && Production.Endpoint(pair.Value)))
+                if (IsPipe(pair.Value) || (Active.Contains(e.Location) && AffectsLayout(e.Location, pair.Key, pair.Value)))
                 {
                     relevant = true;
                     break;
@@ -120,7 +142,7 @@ public sealed class ModEntry : Mod
             postfix: new HarmonyMethod(typeof(ModEntry), nameof(WalkOverPipe)));
         // Vanilla harvest and insertion mutate the local farmer immediately.
         // A farmhand can still see a previous machine state after a host tick.
-        foreach (var type in new[] { typeof(Placed), typeof(WoodChipper) })
+        foreach (var type in new[] { typeof(Placed), typeof(WoodChipper), typeof(CrabPot) })
         {
             harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.checkForAction)),
                 prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowHarvest)));
@@ -130,6 +152,8 @@ public sealed class ModEntry : Mod
         foreach (var type in new[] { typeof(Placed), typeof(Cask) })
             harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performToolAction)),
                 prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowTool)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(CrabPot), nameof(CrabPot.draw)),
+            prefix: new HarmonyMethod(typeof(ModEntry), nameof(RefreshPot)));
         harmony.Patch(draw,
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawPipe)));
         var menuDraw = AccessTools.Method(typeof(Placed), nameof(Placed.drawInMenu),
@@ -147,9 +171,22 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.UpdateTicked += Tick;
     }
 
-    private static bool AllowHarvest(Placed __instance, Farmer __0, bool __1) =>
-        __1 || Context.IsMainPlayer || !__instance.readyForHarvest.Value || __0 != Game1.player
-        || AllowManual(__instance, true);
+    // The pot's sprite index isn't a NetField. A remote screen can still
+    // show a catch after the host has harvested and rebaited the pot.
+    private static void RefreshPot(CrabPot __instance)
+    {
+        if (__instance.heldObject.Value == null && !__instance.lidFlapping && __instance.tileIndexToShow == 714)
+            __instance.tileIndexToShow = __instance.bait.Value == null ? 710 : 713;
+    }
+
+    private static bool AllowHarvest(Placed __instance, Farmer __0, bool __1)
+    {
+        if (__instance is CrabPot pot) RefreshPot(pot);
+        if (__1 || Context.IsMainPlayer || __0 != Game1.player) return true;
+        if (__instance is CrabPot && !__instance.readyForHarvest.Value)
+            return AllowManual(__instance, false) && AllowManual(__instance, true);
+        return !__instance.readyForHarvest.Value || AllowManual(__instance, true);
+    }
 
     private static bool AllowInsertion(Placed __instance, bool __1, Farmer __2) =>
         __1 || Context.IsMainPlayer || __2 != Game1.player || AllowManual(__instance, false);
@@ -192,8 +229,10 @@ public sealed class ModEntry : Mod
         obj.modData.TryGetValue(PullKey, out var pull);
         obj.modData.TryGetValue(OutputKey, out var output);
         obj.modData.TryGetValue(RulesKey, out var encoded);
-        return Routing.TryRead(encoded, out var rules)
-            ? Ports.Read(data, pull, output) with { Rules = rules } : Ports.Shut;
+        obj.modData.TryGetValue(ReceiveKey, out var secondary);
+        return (secondary != null || data?.Contains('5') != true) && Routing.TryRead(encoded, out var rules)
+            && Routing.TryRead(secondary, out var receive)
+            ? Ports.Read(data, pull, output) with { Rules = rules, ReceiveRules = receive } : Ports.Shut;
     }
 
     // Big craftables normally render a half-scale 16x32 cell. Use a square icon
@@ -257,19 +296,45 @@ public sealed class ModEntry : Mod
         map.MissingPulls.TryGetValue(tile, out int missing);
         foreach (var side in Ports.Sides)
         {
+            // Fill the gap with a visual tube, never with placed water objects.
+            var end = position;
+            if (map.Extensions.TryGetValue((tile,side), out var potTile)
+                && location.Objects.TryGetValue(potTile, out var device) && device is CrabPot pot)
+            {
+                var step = Network.Next(Vector2.Zero,side);
+                for (var pos = tile + step; pos != potTile; pos += step)
+                {
+                    end += step * 64;
+                    __0.Draw(sheet, end, PipeArt.Straight(side), Color.White * __3,
+                        0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
+                }
+                // Stardew pushes the pot away from the bank. Extend the
+                // straight section under the pot rather than stopping at water.
+                float reach = Math.Max(0, Vector2.Dot(pot.directionOffset.Value, step));
+                if (reach > 0)
+                {
+                    end += step * reach;
+                    var strip = PipeArt.Straight(side);
+                    var dest = new Rectangle((int)end.X, (int)end.Y,
+                        step.X == 0 ? 64 : (int)reach, step.Y == 0 ? 64 : (int)reach);
+                    if (step.X > 0) dest.X += 64 - dest.Width;
+                    if (step.Y > 0) dest.Y += 64 - dest.Height;
+                    __0.Draw(sheet, dest, strip, Color.White * __3, 0f, Vector2.Zero, SpriteEffects.None, depth);
+                }
+            }
             if (PipeArt.Sleeve(side, visible[side]) is { } sleeve)
             {
                 float neighborDepth = depth + Pipe.Offset(side).Y * 64 / 20000f;
-                __0.Draw(sheet, position + sleeve.Offset, sleeve.Source, Color.White * __3,
+                __0.Draw(sheet, end + sleeve.Offset, sleeve.Source, Color.White * __3,
                     0f, Vector2.Zero, 4f, SpriteEffects.None, neighborDepth);
             }
             var marker = PipeArt.Marker(side, visible[side], missing, hover);
             if (!marker.HasValue) continue;
-            var (source, offset, markerDepth) = visible[side] == Port.Pull
+            var (source, offset, markerDepth) = visible[side] is Port.Pull or Port.Both
                 ? PipeArt.PullFitting(side, visible, side == Side.South
                     && location.Objects.TryGetValue(Network.Next(tile, side), out var neighbor) && neighbor is Chest, depth)
                 : (marker.Value, Vector2.Zero, depth + .000004f);
-            __0.Draw(sheet, position + offset, source, Color.White * __3,
+            __0.Draw(sheet, end + offset, source, Color.White * __3,
                 0f, Vector2.Zero, 4f, SpriteEffects.None, markerDepth);
         }
 
@@ -304,6 +369,22 @@ public sealed class ModEntry : Mod
         return true;
     }
 
+    private static void UnplugShore(GameLocation location, Vector2 removed)
+    {
+        foreach (var side in Ports.Sides)
+        {
+            var pos = removed;
+            for (int distance = 1; distance <= Network.Reach; distance++)
+            {
+                pos = Network.Next(pos, Ports.Opposite(side));
+                if (!location.Objects.TryGetValue(pos, out var pipe)) continue;
+                if (distance > 1 && IsPipe(pipe) && (distance == 2 || Water(location, Network.Next(removed, Ports.Opposite(side)))))
+                    Store(pipe, Settings(pipe).Unplug(side));
+                break;
+            }
+        }
+    }
+
     private static void UnplugNeighbors(GameLocation location, Vector2 removed)
     {
         foreach (var side in Ports.Sides)
@@ -322,13 +403,14 @@ public sealed class ModEntry : Mod
         var original = Settings(pipe);
         var ports = original;
         foreach (var side in Ports.Sides)
-            if (ports[side] == Port.Pull && !location.Objects.ContainsKey(Network.Next(tile, side)))
+            if (ports[side] is Port.Pull or Port.Both && !location.Objects.ContainsKey(Neighbor(location, tile, side)))
                 ports = ports.Unplug(side);
         if (ports != original) Store(pipe, ports);
     }
 
     private static void Store(Placed obj, Ports ports)
     {
+        obj.modData[ReceiveKey] = ports.ReceiveRules.Encode();
         obj.modData[RulesKey] = ports.Rules.Encode();
         obj.modData[PortsKey] = ports.Encode();
         Stamp(obj);
@@ -362,7 +444,7 @@ public sealed class ModEntry : Mod
         {
             var edit = new PipeEdit {
                 Location = location.NameOrUniqueName, X = (int)tile.X, Y = (int)tile.Y,
-                Revision = revision, Modes = pipe.Encode(), Rules = pipe.Rules.Encode()
+                Revision = revision, Modes = pipe.Encode(), Rules = pipe.Rules.Encode(), ReceiveRules = pipe.ReceiveRules.Encode()
             };
             if (Game1.currentLocation != location) Changed();
             else if (!Context.IsMainPlayer)

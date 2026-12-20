@@ -177,6 +177,55 @@ public sealed class Checks : Mod
         entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(1,1) });
         Require(previous != pipe.modData[revision], "Removing default Receive invalidates stale editors");
 
+        var pot = new CrabPot();
+        room.Objects.Add(new Vector2(12,1), pot);
+        var baitBox = new Chest(true);
+        baitBox.Items.Add(ItemRegistry.Create("(O)685", 2));
+        long owner = pot.owner.Value;
+        Require(Move(baitBox,pot) && pot.bait.Value?.Stack == 1 && baitBox.Items[0].Stack == 1
+            && !Move(baitBox,pot) && pot.owner.Value == owner, "Crab pot bait and owner");
+        pot.heldObject.Value = ItemRegistry.Create<Obj>("(O)717");
+        pot.tileIndexToShow = 714;
+        pot.readyForHarvest.Value = true;
+        Require(Move(pot,baitBox) && pot.bait.Value == null && pot.heldObject.Value == null
+            && !pot.readyForHarvest.Value && pot.tileIndexToShow == 710 && baitBox.Items.CountItemStacks() == 2,
+            "Crab pot empty and reset");
+        Require(Move(baitBox,pot) && baitBox.Items.CountItemStacks() == 1 && pot.bait.Value != null,
+            "Crab pot rebait");
+        // Use actual farm water properties, but never touch a player's farm.
+        var shore = new GameLocation { map = Game1.content.Load<xTile.Map>("Maps/Farm") };
+        var bank = (from x in Enumerable.Range(3,shore.map.Layers[0].LayerWidth - 7)
+                    from y in Enumerable.Range(3,shore.map.Layers[0].LayerHeight - 7)
+                    where !shore.isWaterTile(x-1,y) && !shore.isWaterTile(x,y)
+                        && shore.isWaterTile(x+2,y) && CrabPot.IsValidCrabPotLocationTile(shore,x+3,y)
+                    select new Vector2(x,y)).First();
+        var bankPipe = ItemRegistry.Create<Obj>("(BC)" + pipeId);
+        var trap = new CrabPot();
+        var suppliesBox = new Chest(true);
+        suppliesBox.Items.Add(ItemRegistry.Create("(O)685", 3));
+        var waterTile = bank + new Vector2(3,0);
+        shore.Objects.Add(bank, bankPipe);
+        shore.Objects.Add(waterTile, trap);
+        shore.Objects.Add(bank - Vector2.UnitX, suppliesBox);
+        bankPipe.modData[modes] = "J4545";
+        bankPipe.modData["NsTut.Automation/ReceiveRules"] = pipe.modData["NsTut.Automation/Rules"];
+        entry.GetMethod("RepairPulls", flags)!.Invoke(null, new object[] { shore,bank,bankPipe });
+        Require(bankPipe.modData[modes] == "J4545", "Keep shore connection during reload");
+        var network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { shore })!;
+        var turns = Activator.CreateInstance(ModType("Network+Rotation"));
+        void Tick() => network.GetType().GetMethod("Run")!.Invoke(network, new object?[] { turns,null,0L,0 });
+        Tick();
+        Require(trap.bait.Value != null && suppliesBox.Items[0].Stack == 2, "Shoreline bait across water");
+        trap.heldObject.Value = ItemRegistry.Create<Obj>("(O)717");
+        trap.readyForHarvest.Value = true;
+        Tick();
+        Tick();
+        Require(trap.bait.Value != null && trap.heldObject.Value == null && suppliesBox.Items[0].Stack == 1
+            && suppliesBox.Items[1]?.QualifiedItemId == "(O)717", "Both returns catch and reloads bait");
+        shore.Objects.Remove(waterTile);
+        entry.GetMethod("UnplugShore", flags)!.Invoke(null,new object[]{shore,waterTile});
+        Require(bankPipe.modData[modes] == "J4045", "Removing distant pot resets only its end");
+
         var press = Place(6,"16");
         press.heldObject.Value = ItemRegistry.Create<Obj>("(O)424");
         press.readyForHarvest.Value = true;

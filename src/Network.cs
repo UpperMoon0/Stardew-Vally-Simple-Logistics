@@ -35,6 +35,7 @@ internal sealed class Network
 
     private sealed record Group(Tier[] Sources, Tier[] Targets, Lane Key)
     {
+        public readonly Dictionary<Vector2,Rule[]> PullRules = new(), ReceiveRules = new();
         public readonly List<Group> Peers = new();
         public bool Due, FeedsMachine;
         public readonly HashSet<Vector2> Resume = new();
@@ -103,17 +104,44 @@ internal sealed class Network
     private static Lane Channel(Vector2 tile, Ports ports, Side side) =>
         new(tile, ports.Bridge && (side == Side.North || side == Side.South));
 
-    public Network(IEnumerable<(Vector2 Tile, Ports Ports)> pieces, Func<Vector2, Placed?> lookup)
+    internal const int Reach = 3;
+    internal readonly Dictionary<(Vector2,Side),Vector2> Extensions = new();
+
+    // One bank tile, then water only. The first occupied tile blocks the
+    // reach, even if it is another pot. No objects are placed on the water.
+    internal static Vector2 Neighbor(Vector2 tile, Side side, Func<Vector2,Placed?> lookup, Func<Vector2,bool>? water)
+    {
+        var first = Next(tile, side);
+        if (water == null || lookup(first) != null) return first;
+        var pos = first;
+        for (int distance = 2; distance <= Reach; distance++)
+        {
+            pos = Next(pos, side);
+            if (!water(pos)) break;
+            if (lookup(pos) is { } found) return found is CrabPot ? pos : first;
+        }
+        return first;
+    }
+
+    public Network(IEnumerable<(Vector2 Tile, Ports Ports)> pieces, Func<Vector2, Placed?> lookup,
+        Func<Vector2,bool>? water = null)
     {
         this.lookup = lookup;
         var cells = pieces.ToDictionary(p => p.Tile, p => p.Ports);
+        Vector2 Resolve(Vector2 tile, Side side)
+        {
+            var adjacent = Next(tile, side);
+            if (water == null || cells.ContainsKey(adjacent)) return adjacent;
+            return Neighbor(tile, side, lookup, water);
+        }
         bool Has(Vector2 tile, Side side)
         {
-            var next = Next(tile, side);
             var mode = cells[tile][side];
+            if (mode == Port.Closed) return false;
+            var next = Resolve(tile, side);
             return mode switch
             {
-                Port.Pull => Production.Endpoint(lookup(next)),
+                Port.Pull or Port.Both => Production.Endpoint(lookup(next)),
                 Port.Auto when !cells.ContainsKey(next) => Production.Endpoint(lookup(next)),
                 Port.Auto or Port.Link => cells.TryGetValue(next, out var peer)
                     && peer[Ports.Opposite(side)] is Port.Auto or Port.Link,
@@ -142,19 +170,20 @@ internal sealed class Network
             {
                 if (!Has(tile, side))
                 {
-                    if (cell[side] == Port.Pull)
+                    if (cell[side] is Port.Pull or Port.Both)
                         MissingPulls[tile] = MissingPulls.GetValueOrDefault(tile) | Ports.Bit(side);
                     continue;
                 }
-                var next = Next(tile, side);
+                var next = Resolve(tile, side);
+                if (!cells.ContainsKey(next) && lookup(next) is CrabPot) Extensions[(tile,side)] = next;
                 var lane = Channel(tile, cell, side);
                 var mode = cell[side];
                 if (!nodes.TryGetValue(lane, out var node)) nodes[lane] = node = new Node();
                 if (!cells.ContainsKey(next))
                 {
-                    // Auto receives with its own rules. Only Pull can supply items.
                     var endpoint = new End(lane, side, next, lookup(next)!, cell.Rules[side]);
-                    (mode == Port.Pull ? node.Inputs : node.Outputs).Add(endpoint);
+                    if (mode is Port.Pull or Port.Both) node.Inputs.Add(endpoint);
+                    if (mode is Port.Auto or Port.Both) node.Outputs.Add(endpoint with { Rule = cell.Receive(side) });
                 }
                 else
                 {
@@ -197,10 +226,16 @@ internal sealed class Network
             var sources = Ordered(inputs);
             var pulling = sources.Select(s => s.Tile).ToHashSet();
             // A chest cannot feed itself through a loop. Machines may be fed and emptied.
-            var targets = Ordered(outputs.Where(t => t.Item is not Chest || !pulling.Contains(t.Tile)));
+            var targets = Ordered(outputs.Where(t => t.Item is not Chest || !pulling.Contains(t.Tile)
+                || Visible[t.Lane.Tile][t.Side] == Port.Both));
             if (targets.Length == 0) continue;
             var group = new Group(Tiers(sources), Tiers(targets), sources[0].Lane);
             groups.Add(group);
+            foreach (var chest in targets.Where(t => t.Item is Chest && pulling.Contains(t.Tile)).GroupBy(t => t.Tile))
+            {
+                group.PullRules[chest.Key] = sources.Where(s => s.Tile == chest.Key).Select(s => s.Rule).ToArray();
+                group.ReceiveRules[chest.Key] = chest.Select(t => t.Rule).ToArray();
+            }
             foreach (var target in targets.DistinctBy(e => e.Tile))
             {
                 if (target.Item is Chest) continue;
@@ -378,7 +413,7 @@ internal sealed class Network
                         return false;
                     }
                     bool waiting = offers.TryGetValue(target.Tile, out var list);
-                    if (!waiting && TryPair(routes, exits, pulse))
+                    if (!waiting && TryPair(group, routes, exits, pulse))
                     {
                         if (target.Item is not Chest) loaded.Add(target.Tile);
                         Delivered(group, target.Tile, node);
@@ -463,7 +498,7 @@ internal sealed class Network
                         var offer = list[i];
                         var source = offer.Routes[0].Main;
                         if (offer.Group.Served.Contains(source.Tile) || offer.Group.Faulted.Contains(source.Tile)
-                            || !Available(source) || !TryPair(offer.Routes, offer.Exits, pulse)) continue;
+                            || !Available(source) || !TryPair(offer.Group, offer.Routes, offer.Exits, pulse)) continue;
                         loaded.Add(tile);
                         offer.Group.Served.Add(source.Tile);
                         Delivered(offer.Group, tile, offer.Node);
@@ -502,7 +537,7 @@ internal sealed class Network
             offer.Routes.Any(c => c.Main.Rule.Accepts(id)) && offer.Exits.Any(c => c.Main.Rule.Accepts(id));
     }
 
-    private bool TryPair(Contact[] routes, Contact[] exits, Action<List<Hop>>? pulse)
+    private bool TryPair(Group group, Contact[] routes, Contact[] exits, Action<List<Hop>>? pulse)
     {
         var source = routes[0].Main.Item;
         var target = exits[0].Main.Item;
@@ -510,7 +545,7 @@ internal sealed class Network
 
         // Equal-priority alternatives on the same chest form one set of eligible
         // slots. Try each slot once, even if several connections accept it.
-        if ((routes.Length > 1 || exits.Length > 1) && source is Chest input && target is Chest output)
+        if (source is Chest input && target is Chest output)
         {
             for (int i = 0; i < input.Items.Count; i++)
             {
@@ -518,7 +553,13 @@ internal sealed class Network
                 var entry = Accepting(routes, item.QualifiedItemId);
                 if (entry == null) continue;
                 var exit = Accepting(exits, item.QualifiedItemId);
-                if (exit == null || !Production.MoveSlot(input, output, i)) continue;
+                if (exit == null) continue;
+                // A reversible chest-to-chest route would bounce this item forever.
+                if (group.PullRules.TryGetValue(exit.Main.Tile, out var reversePull)
+                    && group.ReceiveRules.TryGetValue(entry.Main.Tile, out var reverseReceive)
+                    && Array.Exists(reversePull, r => r.Accepts(item.QualifiedItemId))
+                    && Array.Exists(reverseReceive, r => r.Accepts(item.QualifiedItemId))) continue;
+                if (!Production.MoveSlot(input, output, i)) continue;
                 pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
                 return true;
             }

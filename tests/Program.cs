@@ -86,7 +86,7 @@ void SelectSide(Side side)
     var (dx, dy) = Pipe.Offset(side);
     Click(184 + dx * 102, 217 + dy * 99);
 }
-void SetMode(Port mode) => Click(mode == Port.Auto ? 415 : mode == Port.Pull ? 535 : 655, 175);
+void SetMode(Port mode) => Click(mode == Port.Auto ? 415 : mode == Port.Pull ? 490 : mode == Port.Both ? 575 : 665, 175);
 Click(240, 390);
 SelectSide(Side.West);
 SetMode(Port.Pull);
@@ -111,7 +111,7 @@ menu = new PipeMenu(default, value => saved = value, devices);
 menu.gameWindowSizeChanged(default, Game1.uiViewport);
 Check("resize recenters", menu.xPositionOnScreen == 24 && menu.yPositionOnScreen == 25);
 foreach (var side in Ports.Sides)
-foreach (var mode in new[] { Port.Auto, Port.Pull, Port.Closed })
+foreach (var mode in new[] { Port.Auto, Port.Pull, Port.Both, Port.Closed })
 {
     var expected = configured.Set(side, mode);
     menu = new PipeMenu(configured, value => saved = value, devices);
@@ -121,7 +121,7 @@ foreach (var mode in new[] { Port.Auto, Port.Pull, Port.Closed })
     if (saved != expected || Ports.Read(expected.Encode(), null, null) != expected)
         throw new Exception("Failed port menu or reload");
 }
-Check("all 12 inventory controls and reload", true);
+Check("all 16 inventory controls and reload", true);
 foreach (var side in Ports.Sides)
 foreach (bool pipe in new[] { true, false })
 foreach (bool close in new[] { true, false })
@@ -363,3 +363,4 @@ NetworkTests.Run(Check);
 EndpointChecks.Run(Check);
 MarkerChecks.Run(Check);
 RecipeChecks.Run(Check);
+BothChecks.Run(Check);
