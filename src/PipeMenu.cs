@@ -14,7 +14,12 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
     private static readonly Port[] InventoryModes = { Port.Auto, Port.Pull, Port.Both, Port.Closed };
     private static readonly Port[] PipeModes = { Port.Auto, Port.Link, Port.Closed };
     private static readonly Port[] EmptyModes = { Port.Auto, Port.Closed };
-    private Port[] Modes => pipeSides.Contains(selected) ? PipeModes
+    private static readonly Port[] ShipModes = { Port.Auto, Port.Closed };
+    private static readonly Port[] HarvestModes = { Port.Auto, Port.Pull, Port.Closed };
+    private bool Shipping => neighbors.GetValueOrDefault(selected) == "Building/Shipping Bin";
+    private Port[] Modes => Shipping ? ShipModes
+        : neighbors.GetValueOrDefault(selected) is "Building/Fish Pond" or "(BC)105" or "(BC)264" ? HarvestModes
+        : pipeSides.Contains(selected) ? PipeModes
         : neighbors.ContainsKey(selected) ? InventoryModes : EmptyModes;
     private readonly Func<Ports, Ports>? preview;
     private Ports shape;
@@ -38,7 +43,9 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
     private Rule Rule => Receiving ? draft.ReceiveRules[selected] : draft.Rules[selected];
     private Rectangle DirectionTab(bool receive) => Box(receive ? 536 : 356,212,176,36);
     private readonly HashSet<Side> pipeSides;
-    private bool Endpoint => Modes == InventoryModes && draft[selected] is Port.Pull or Port.Auto or Port.Both;
+    private bool Endpoint => Modes == HarvestModes ? draft[selected] == Port.Pull
+        : Shipping ? draft[selected] == Port.Auto
+        : Modes == InventoryModes && draft[selected] is Port.Pull or Port.Auto or Port.Both;
 
     private void RefreshShape()
     {
@@ -54,6 +61,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
         Port.Pull => "Pull",
         Port.Both => "Both",
         Port.Link => "Connected",
+        Port.Auto when neighbors.GetValueOrDefault(side) is "Building/Fish Pond" or "(BC)105" or "(BC)264" => "Idle",
         Port.Auto when pipeSides.Contains(side) => "Auto",
         _ => neighbors.ContainsKey(side) ? "Receive" : "Auto-connect"
     };
@@ -394,10 +402,12 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 var r = Mode(mode);
                 bool active = mode == draft[selected];
                 Panel(b,r,active);
-                Glyph(b,new Point(r.Center.X,r.Y+22),mode,selected,active ? Color.White : Brown,mode == Port.Auto && Modes == InventoryModes);
+                Glyph(b,new Point(r.Center.X,r.Y+22),mode,selected,active ? Color.White : Brown,mode == Port.Auto && (Modes == InventoryModes || Shipping));
                 Label(b,new Rectangle(r.X,r.Y+40,r.Width,30),Caption(selected,mode),active ? Color.White : Brown);
                 if (Over(r)) hint = mode switch
                 {
+                    Port.Auto when Shipping => "Only items on this side's Allow list will be sold.",
+                    Port.Auto when Modes == HarvestModes => "Choose Pull to collect the harvest.",
                     Port.Auto when Modes == PipeModes => "Let the layout decide whether to join.",
                     Port.Auto => Modes == EmptyModes ? "Connect when a neighbor is placed." : "Accept items from Pull or Both.",
                     Port.Link => "Join this pipe to its neighbor.",
@@ -409,13 +419,15 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             if (Endpoint)
             {
                 if (hint == "Select a neighbor to edit its side.")
-                    hint = Rule.HasFilter ? "Right-click a sample to remove it." : "No filter. Click + to add a sample.";
+                    hint = Shipping ? "Allow items to sell. Block pauses sales."
+                        : Rule.HasFilter ? "Right-click a sample to remove it." : "No filter. Click + to add a sample.";
                 if (draft[selected] == Port.Both)
                 {
                     Button(b,DirectionTab(false),"Pull rules",!Receiving);
                     Button(b,DirectionTab(true),"Receive rules",Receiving);
                 }
-                else Label(b,Box(356,214,356,36),draft[selected] == Port.Auto ? "Receive priority" : "Pull priority",Brown);
+                else Label(b,Box(356,214,356,36),Shipping ? (Rule.HasFilter && !Rule.Exclude ? "Selling allowed items" : "Sales paused - Allow items")
+                    : draft[selected] == Port.Auto ? "Receive priority" : "Pull priority",Brown);
                 for (int p = -1; p <= 1; p++)
                 {
                     var r = Priority(p);
@@ -425,7 +437,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 Label(b,Box(353,310,124,42),"Item filter",Brown);
                 Button(b,Allow,"Allow",!Rule.Exclude);
                 Button(b,Block,"Block",Rule.Exclude);
-                if (Over(Allow) || Over(Block)) hint = "Empty filters allow all items.";
+                if (Over(Allow) || Over(Block)) hint = Shipping ? "Sales require a nonempty Allow list." : "Empty filters allow all items.";
                 for (int i = 0; i < Rule.Slots; i++)
                 {
                     var r = Slot(i);
@@ -441,6 +453,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 string status = Status(selected);
                 string help = status switch
                 {
+                    "Idle" => "Choose Pull to collect products.",
                     "Closed" => "This side blocks all connections.",
                     "Separate" when draft[selected] == Port.Link => "Open the opposite side on the other pipe.",
                     "Separate" => "Choose Connected to join the lines.",

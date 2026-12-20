@@ -7,6 +7,8 @@ using StardewModdingAPI.Events;
 using StardewModdingAPI.Utilities;
 using StardewValley;
 using StardewValley.Objects;
+using StardewValley.Buildings;
+using StardewValley.Mods;
 using Placed = StardewValley.Object;
 
 namespace NsTut.Automation;
@@ -31,16 +33,62 @@ public sealed class ModEntry : Mod
 
     private static IMonitor log = null!;
 
+    // Moving a building changes its tile fields without removing it from the location.
+    // Keep only the few connected building types in each screen's snapshot.
+    private readonly record struct Footprint(int X, int Y, int Width, int Height, bool Ready);
+    private static readonly PerScreen<ConditionalWeakTable<GameLocation, Dictionary<Building, Footprint>>> Sites = new(() => new());
+
+    private static void RefreshBuildings(GameLocation location, Layout layout)
+    {
+        var known = Sites.Value.GetOrCreateValue(location);
+        bool changed = false;
+        int present = 0;
+        foreach (var building in location.buildings)
+        {
+            if (!FarmPort.Supported(building)) continue;
+            present++;
+            var current = new Footprint(building.tileX.Value, building.tileY.Value, building.tilesWide.Value,
+                building.tilesHigh.Value, !building.isUnderConstruction());
+            if (known.TryGetValue(building, out var old))
+            {
+                if (current == old) continue;
+                Disconnect(old);
+            }
+            known[building] = current;
+            changed = true;
+        }
+        if (present != known.Count)
+        {
+            foreach (var (building, old) in known)
+            {
+                if (location.buildings.Contains(building)) continue;
+                Disconnect(old);
+                known.Remove(building);
+                changed = true;
+            }
+        }
+        if (changed) layout.Reset();
+
+        void Disconnect(Footprint old)
+        {
+            if (!Context.IsMainPlayer || !old.Ready) return;
+            for (int x = 0; x < old.Width; x++)
+            for (int y = 0; y < old.Height; y++)
+                if (x == 0 || y == 0 || x == old.Width-1 || y == old.Height-1)
+                    UnplugNeighbors(location, new Vector2(old.X + x, old.Y + y));
+        }
+    }
+
     internal static bool Water(GameLocation location, Vector2 tile) =>
         location.map != null && location.isWaterTile((int)tile.X, (int)tile.Y);
 
     internal static Vector2 Neighbor(GameLocation location, Vector2 tile, Side side) =>
-        Network.Neighbor(tile, side, pos => location.Objects.TryGetValue(pos, out var obj) ? obj : null,
+        Network.Neighbor(tile, side, pos => FarmPort.At(location, pos),
             pos => Water(location, pos));
 
     private static Network Scan(GameLocation location) => new(
         location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, Settings(pair.Value))),
-        tile => location.Objects.TryGetValue(tile, out var obj) ? obj : null, pos => Water(location, pos))
+        tile => FarmPort.At(location, tile), pos => Water(location, pos))
     {
         ReportFailure = (tile, error) => log.LogOnce(
             $"Transfer failed in {location.NameOrUniqueName} from {tile}. Skipping this source for this check. {error}",
@@ -78,13 +126,18 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
             Layouts.Clear();
+            Sites.Value.Clear();
             if (!Context.IsMainPlayer) return;
             Active.Clear();
             clock.Due(0, false);
         };
         helper.Events.GameLoop.DayStarted += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
         helper.Events.World.LocationListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
-        helper.Events.World.BuildingListChanged += (_, _) => { if (Context.IsMainPlayer) reindex = true; };
+        helper.Events.World.BuildingListChanged += (_, e) =>
+        {
+            if (Layouts.TryGetValue(e.Location, out var view)) view.Reset();
+            if (Context.IsMainPlayer) reindex = true;
+        };
         helper.Events.Multiplayer.ModMessageReceived += Receive;
         helper.Events.Multiplayer.PeerDisconnected += (_, e) =>
         {
@@ -152,6 +205,10 @@ public sealed class ModEntry : Mod
         foreach (var type in new[] { typeof(Placed), typeof(Cask) })
             harmony.Patch(AccessTools.DeclaredMethod(type, nameof(Placed.performToolAction)),
                 prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowTool)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(FishPond), nameof(FishPond.doAction)),
+            prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowPond)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(Building), nameof(Building.PerformBuildingChestAction)),
+            prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowMill)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(CrabPot), nameof(CrabPot.draw)),
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(RefreshPot)));
         harmony.Patch(draw,
@@ -200,11 +257,32 @@ public sealed class ModEntry : Mod
     {
         if (!Context.IsWorldReady || !Production.Machine(machine) || machine.Location is not { } location)
             return true;
+        return AllowManual(location, machine.TileLocation, machine.modData, harvest);
+    }
+
+    private static bool AllowPond(FishPond __instance, Farmer __1) =>
+        Context.IsMainPlayer || __1 != Game1.player || __instance.output.Value == null
+        || AllowBuilding(__instance, true);
+
+    private static bool AllowMill(Building __instance, string __0, Farmer __1)
+    {
+        if (Context.IsMainPlayer || __1 != Game1.player || __instance.buildingType.Value != "Mill") return true;
+        var recipe = __instance.GetData()?.ItemConversions?.FirstOrDefault();
+        return recipe == null || (__0 != recipe.DestinationChest && __0 != recipe.SourceChest)
+            || AllowBuilding(__instance, __0 == recipe.DestinationChest);
+    }
+
+    private static bool AllowBuilding(Building building, bool harvest) =>
+        !Context.IsWorldReady || building.GetParentLocation() is not { } location
+        || AllowManual(location, new Vector2(building.tileX.Value, building.tileY.Value), building.modData, harvest);
+
+    private static bool AllowManual(GameLocation location, Vector2 tile, ModDataDictionary data, bool harvest)
+    {
         var view = Layouts.GetOrCreateValue(location);
         RefreshView(view);
         var map = view.Map ??= ScanView(location, view);
-        machine.modData.TryGetValue(MachineSync.Key, out var stamp);
-        if (!MachineSync.Blocks(stamp, harvest) && !map.Automates(machine.TileLocation, harvest)) return true;
+        data.TryGetValue(MachineSync.Key, out var stamp);
+        if (!MachineSync.Blocks(stamp, harvest) && !map.Automates(tile, harvest)) return true;
         long now = Environment.TickCount64;
         if (now >= view.NextNotice)
         {
@@ -403,7 +481,7 @@ public sealed class ModEntry : Mod
         var original = Settings(pipe);
         var ports = original;
         foreach (var side in Ports.Sides)
-            if (ports[side] is Port.Pull or Port.Both && !location.Objects.ContainsKey(Neighbor(location, tile, side)))
+            if (ports[side] is Port.Pull or Port.Both && FarmPort.At(location, Neighbor(location, tile, side)) == null)
                 ports = ports.Unplug(side);
         if (ports != original) Store(pipe, ports);
     }
@@ -492,9 +570,13 @@ public sealed class ModEntry : Mod
         }
     }
 
-    private static bool MatchesGuard(MachineSync.Entry entry) =>
-        Game1.currentLocation.Objects.TryGetValue(new Vector2(entry.X, entry.Y), out var machine)
-        && machine.modData.TryGetValue(MachineSync.Key, out var stamp) && stamp == entry.Stamp;
+    private static bool MatchesGuard(MachineSync.Entry entry)
+    {
+        var location = Game1.currentLocation;
+        var tile = new Vector2(entry.X, entry.Y);
+        var data = location.Objects.TryGetValue(tile, out var machine) ? machine.modData : location.getBuildingAt(tile)?.modData;
+        return data?.TryGetValue(MachineSync.Key, out var stamp) == true && stamp == entry.Stamp;
+    }
 
     private void ConfirmGuards(string[] stamps) => Send(stamps, Ready, new[] { Game1.MasterPlayer.UniqueMultiplayerID });
 
@@ -502,19 +584,24 @@ public sealed class ModEntry : Mod
     {
         var current = new HashSet<Vector2>();
         foreach (var (tile, machine) in location.Objects.Pairs)
+            if (Production.Machine(machine)) Sync(tile, machine.modData);
+        foreach (var building in location.buildings)
+            if (FarmPort.Supported(building) && building is not ShippingBin)
+                Sync(new Vector2(building.tileX.Value, building.tileY.Value), building.modData);
+
+        void Sync(Vector2 tile, ModDataDictionary data)
         {
-            if (!Production.Machine(machine)) continue;
             var load = map.Automates(tile, false);
             var harvest = map.Automates(tile, true);
             if (!load && !harvest)
             {
-                machine.modData.Remove(MachineSync.Key);
-                continue;
+                data.Remove(MachineSync.Key);
+                return;
             }
             current.Add(tile);
             char role = load ? harvest ? 'B' : 'L' : 'H';
-            if (!machine.modData.TryGetValue(MachineSync.Key, out var stamp) || stamp.Length != 33 || stamp[0] != role)
-                machine.modData[MachineSync.Key] = stamp = role + Guid.NewGuid().ToString("N");
+            if (!data.TryGetValue(MachineSync.Key, out var stamp) || stamp.Length != 33 || stamp[0] != role)
+                data[MachineSync.Key] = stamp = role + Guid.NewGuid().ToString("N");
             layout.Machines.Set(tile, stamp);
         }
         layout.Machines.Prune(current);
@@ -578,7 +665,11 @@ public sealed class ModEntry : Mod
         {
             if (!Context.IsMainPlayer)
             {
-                if (e.IsMultipleOf(6)) RefreshView(current);
+                if (e.IsMultipleOf(6))
+                {
+                    RefreshBuildings(Game1.currentLocation, current);
+                    RefreshView(current);
+                }
                 if (current.Replies.Any)
                     current.Replies.Flush(Game1.currentLocation.NameOrUniqueName, Game1.ticks, MatchesGuard, ConfirmGuards);
             }
@@ -591,7 +682,7 @@ public sealed class ModEntry : Mod
             Active.Clear();
             Utility.ForEachLocation(location =>
             {
-                bool found = false;
+                bool found = location.buildings.Any(b => b.modData.ContainsKey(MachineSync.Key));
                 foreach (var pair in location.Objects.Pairs)
                 {
                     if (!IsPipe(pair.Value))
@@ -618,6 +709,7 @@ public sealed class ModEntry : Mod
         foreach (var location in Active)
         {
             var layout = Layouts.GetOrCreateValue(location);
+            RefreshBuildings(location, layout);
             var map = layout.Map ??= Scan(location);
             if (layout.RefreshMachines) SyncMachines(location, layout, map);
             if (map.Visible.Count == 0)

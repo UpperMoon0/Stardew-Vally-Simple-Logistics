@@ -87,7 +87,7 @@ Within each network these rules apply separately to Pull and Receive on the same
 
 ## One pipe for input and output
 
-Put one pipe between a chest and a furnace. Set both ends to **Both**. Put five copper ore and one coal in the chest. The furnace loads, then returns the bar to the same chest when finished. On a larger network, set the chest’s Pull rules to allow ore and the Receive rules to allow bars. A double chevron marks Both.
+Put one pipe between a chest and a furnace. Set both ends to **Both**. Put five copper ore and one coal in the chest. The furnace loads, then returns the bar to the same chest when finished. On a larger network, set the chest's Pull rules to allow ore and the Receive rules to allow bars. A double chevron marks Both.
 
 For two Both chests, give items a clear direction. A transfer is skipped if the same item could go straight back through the same network. For example, let one chest pull wood and receive stone, and let the other pull stone and receive wood.
 
@@ -97,7 +97,15 @@ Place a pipe on land in the same row or column as a crab pot. The pipe reaches t
 
 Set the pot side and a connected bait chest to **Both**. Put bait in the chest. The pipe delivers one bait, waits for a catch, then collects it and rebaits the pot. If storage is full, the catch stays in the pot. The pot keeps its owner and respects Luremaster. Automated collection gives the stored catch without manual fishing XP, catch records or the manual double-catch bonus.
 
-Other machines and chests still need an adjacent pipe. Fish ponds, mills and shipping bins are buildings and have no pipe connection. Tappers on trees are also unsupported.
+## Farm buildings and tappers
+
+Place a pipe directly beside the building footprint or tapped tree trunk. Multiple connections to a building share one inventory. Moving a building disconnects the old pipe sides.
+
+- **Mill your crops.** Connect a pipe to any edge of a completed mill. Set the mill and chest to Both to send eligible crops and collect finished goods after overnight processing.
+- **Collect pond and tree products.** Choose Pull beside a fish pond, tapper or heavy tapper. Stock fish and complete pond requests by hand.
+- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds.
+
+Ponds and tappers start on **Idle**. Pull collects the pond bucket without manual fishing XP and lets a tapped tree start its next cycle after collection. If storage fills up, the remaining product stays in place. Mini-shipping bins are unsupported.
 
 ## Routing
 
@@ -116,7 +124,7 @@ Within a priority tier, only the destination that accepted a delivery moves to t
 - Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. If the stack is insufficient, other connected sources can supply the rest. Use a buffer chest to accumulate successive batches from one machine.
 - Two wood chippers can supply a charcoal kiln when their finished stacks add up to ten wood or more. A cheese press or keg can feed a compatible cask in a valid aging location.
 
-Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines, casks and crab pots. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
+Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines, casks, crab pots, tappers and heavy tappers. The farm buildings above have their own connection rules. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
 
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 
@@ -152,7 +160,7 @@ The tests exercise filters, priority fallback, direct handoffs, timing, idle wak
 
 ## Optional SMAPI integration checks
 
-Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior, and a two-way crab pot line on the farm map. It does not load a farm. The test mod is excluded from the release ZIP.
+Build the separate test mod with `dotnet build integration -c Release` using the same GamePath argument as above. In an isolated SMAPI mods directory, put the release mod and the test mod in separate subfolders, each with its own DLL and manifest. Launch SMAPI with `--mods-path` pointing to that directory and run `logistics_check` from the SMAPI console at the title screen. The command uses temporary locations and exercises the installed collision patch, assets, editor, live catalog searches, furnace fuel, kiln, chipper and cask behavior, a two-way crab pot line, mill conversion, pond harvest, shipping filters, tapper restarts, building editor rendering and co-op guards. These checks use a temporary farm in memory and leave player saves alone. The test mod is excluded from the release ZIP.
 
 ## Multiplayer checks
 
@@ -163,6 +171,9 @@ Use a disposable farm with one cabin, two matching installations or two split-sc
 3. Leave the farm as host. Have the farmhand remove and replace the pipe. The new pipe should start idle. Set Pull again and verify movement and pulses while the host is elsewhere.
 4. Feed a furnace five copper ore and one coal. Pull from the other side into another chest. Verify one copper bar appears across both screens.
 5. Test a bridge and filtered junction in separate sheds. Disconnect the builder, rejoin, sleep and reload. Check that settings and contents agree on both machines. Repeat with a remote farmhand and check manual machine interactions under latency.
+
+6. Connect a mill on Both and a pond on Pull. Check the farmhand cannot collect an automated harvest twice, then close the connections and verify manual access returns. Move the buildings and check the old pipes reset.
+7. With separate wallets, allow only wheat on the farm shipping bin, supply wheat and stone, and verify the host receives the wheat proceeds after sleeping. Clear the list and verify sales stop.
 
 ## Gameplay checks
 

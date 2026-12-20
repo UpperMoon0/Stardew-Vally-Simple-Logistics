@@ -118,5 +118,45 @@ internal static class BothChecks
         world.Remove(right*3);
         world[right*4] = pot;
         check("no unlimited reach",Map(bilateral).Visible[Vector2.Zero].East == Port.Closed);
+
+        world.Clear();
+        var store = Box();
+        world[left] = store;
+        var pond = new FarmPort { Anchor = right, Pond = true, Catch = Stack(fish,3) };
+        world[right] = pond;
+        var fishLine = Map(bilateral);
+        check("pond guards only harvest",fishLine.Automates(right,true) && !fishLine.Automates(right,false));
+        fishLine.PendingMachine = tile => tile == right;
+        fishLine.Run(new(),null);
+        check("pending farmhand guard keeps pond output",pond.Catch?.Stack == 3 && store.Stored == 0);
+        fishLine.PendingMachine = null;
+        store.Space = 1;
+        fishLine.Run(new(),null);
+        check("partial pond harvest keeps remainder",pond.Catch?.Stack == 2 && store.Stored == 1);
+        fishLine.Run(new(),null);
+        check("full destination preserves pond output",pond.Catch?.Stack == 2 && store.Stored == 1);
+        store.Space = 10;
+        fishLine.Run(new(),null);
+        check("pond resumes after space opens",pond.Catch == null && store.Stored == 3);
+        var millOutput = Box();
+        millOutput.Items.Add(Stack(bar,2));
+        world[right] = new FarmPort { Anchor = right, Output = millOutput, Locked = true };
+        Map(bilateral).Run(new(),null);
+        check("locked mill inventory is left alone",millOutput.Items[0].Stack == 2);
+        world[right] = new FarmPort { Anchor = right, Output = millOutput };
+        Map(bilateral).Run(new(),null);
+        check("mill sends one finished item",millOutput.Items[0].Stack == 1 && store.Received == bar);
+        world[right] = new FarmPort { Anchor = right, Shipping = true };
+        check("shipping with no list has no active route",!Map(bilateral).Automates(right,false));
+        check("shipping supports receive only",Map(config).Automates(right,false) && !Map(config).Automates(right,true));
+        var block = config with { ReceiveRules = config.ReceiveRules.Set(Side.East, new Rule(0,true,new[]{ore})) };
+        check("block lists never enable shipping",!Map(block).Automates(right,false));
+        foreach (string id in new[]{"(BC)105","(BC)264"})
+        {
+            var tapped = Stack(id);
+            world[right] = tapped;
+            check("tapper only guards harvest " + id, Map(bilateral).Automates(right,true) && !Map(bilateral).Automates(right,false));
+            check("idle tapper rejects input " + id,!Production.Idle(tapped));
+        }
     }
 }

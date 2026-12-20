@@ -181,9 +181,14 @@ internal sealed class Network
                 if (!nodes.TryGetValue(lane, out var node)) nodes[lane] = node = new Node();
                 if (!cells.ContainsKey(next))
                 {
-                    var endpoint = new End(lane, side, next, lookup(next)!, cell.Rules[side]);
-                    if (mode is Port.Pull or Port.Both) node.Inputs.Add(endpoint);
-                    if (mode is Port.Auto or Port.Both) node.Outputs.Add(endpoint with { Rule = cell.Receive(side) });
+                    var item = lookup(next)!;
+                    var endpoint = new End(lane, side, item is FarmPort port ? port.Anchor : next, item, cell.Rules[side]);
+                    if (mode is Port.Pull or Port.Both && item is not FarmPort { Shipping: true })
+                        node.Inputs.Add(endpoint);
+                    var receive = cell.Receive(side);
+                    if (mode is Port.Auto or Port.Both && item is not FarmPort { Pond: true } && !item.IsTapper()
+                        && (item is not FarmPort { Shipping: true } || (receive.HasFilter && !receive.Exclude)))
+                        node.Outputs.Add(endpoint with { Rule = receive });
                 }
                 else
                 {
@@ -478,13 +483,13 @@ internal sealed class Network
                     var source = offer.Routes[0].Main;
                     if (offer.Group.Served.Contains(source.Tile) || offer.Group.Faulted.Contains(source.Tile)
                         || !Available(source)) continue;
-                    if (source.Item is Chest chest)
+                    if (Production.InventoryOf(source.Item) is { } chest)
                     {
                         for (int slot = 0; slot < chest.Items.Count; slot++)
                             if (chest.Items[slot] is { Stack: > 0 } item && Accepts(offer, item.QualifiedItemId))
                                 supplies.Add(new(chest, item, i));
                     }
-                    else if (source.Item.heldObject.Value is { Stack: > 0 } product && Accepts(offer, product.QualifiedItemId))
+                    else if (Production.Product(source.Item) is { Stack: > 0 } product && Accepts(offer, product.QualifiedItemId))
                         supplies.Add(new(source.Item, product, i));
                 }
                 Production.LoadTogether(machine, supplies, used);
@@ -545,7 +550,7 @@ internal sealed class Network
 
         // Equal-priority alternatives on the same chest form one set of eligible
         // slots. Try each slot once, even if several connections accept it.
-        if (source is Chest input && target is Chest output)
+        if (Production.InventoryOf(source) is { } input && target is Chest output)
         {
             for (int i = 0; i < input.Items.Count; i++)
             {

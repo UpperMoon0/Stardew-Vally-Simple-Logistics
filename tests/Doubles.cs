@@ -10,6 +10,7 @@ namespace StardewValley
         public Field<Object?> heldObject = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
         public int Category, MinutesUntilReady, Loads;
+        public bool IsTapper() => QualifiedItemId is "(BC)105" or "(BC)264";
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
@@ -96,3 +97,19 @@ namespace StardewValley.Inventories { internal sealed class Inventory : List<Sta
         public new bool Contains(StardewValley.Item item) => item != null && base.Contains(item);
         public int CountItemStacks() => this.Count(item => item != null);
     } }
+
+namespace NsTut.Automation
+{
+    internal sealed class FarmPort : StardewValley.Object
+    {
+        public Microsoft.Xna.Framework.Vector2 Anchor { get; init; }
+        public StardewValley.Objects.Chest? Output { get; init; }
+        public StardewValley.Object? Catch { get; set; }
+        public bool Locked { get; init; }
+        public bool Shipping { get; init; }
+        public bool Pond { get; init; }
+        public void Collected() => Catch = null;
+        public bool Deposit(StardewValley.Object item, Rule rule) => false;
+        public static void RestartTapper(StardewValley.Object machine, StardewValley.Object product) { }
+    }
+}

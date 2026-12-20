@@ -14,6 +14,9 @@ Select **Both** to load and collect through the same pipe. Switch between **Pull
 
 ## Try it on your farm
 
+- **Mill your crops.** Connect a pipe to any edge of a completed mill. Set the mill and chest to Both to send eligible crops and collect finished goods after overnight processing.
+- **Collect pond and tree products.** Choose Pull beside a fish pond, tapper or heavy tapper. Stock fish and complete pond requests by hand.
+- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds.
 - **Work from the bank.** Point a land pipe straight at a crab pot up to three tiles away. Leave the gap clear. Set the pot and bait chest to Both to supply bait and bring the catch back.
 - **Use one chest.** Place a pipe between your chest and furnace. Choose Both at each end to send ore and coal and return finished bars.
 

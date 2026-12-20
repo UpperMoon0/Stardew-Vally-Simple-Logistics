@@ -5,7 +5,7 @@ namespace NsTut.Automation;
 internal sealed class Layout
 {
     public Network? Map;
-    public long NextNotice;
+    public long NextNotice = 0;
     public readonly GuardReplies Replies = new();
     public readonly MachineSync Machines = new();
     public bool RefreshMachines = true;

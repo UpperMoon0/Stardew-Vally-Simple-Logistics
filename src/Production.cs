@@ -11,26 +11,30 @@ internal static class Production
     private static bool Storage(Placed obj) => obj is Chest &&
         obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
 
-    internal static bool Machine(Placed obj) => obj is CrabPot || obj.QualifiedItemId is
+    internal static bool Machine(Placed obj) => obj is CrabPot or FarmPort || obj.IsTapper() || obj.QualifiedItemId is
         "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13"
         or "(BC)211" or "(BC)114" or "(BC)20" or "(BC)163";
 
     public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Machine(obj));
 
     // The game's mutex covers both local and remote chest menus.
-    internal static bool Busy(Placed obj) => obj is Chest chest && chest.GetMutex().IsLocked();
+    internal static bool Busy(Placed obj) => obj is FarmPort port ? port.Locked : obj is Chest chest && chest.GetMutex().IsLocked();
+
+    internal static Chest? InventoryOf(Placed source) => source is FarmPort port ? port.Output
+        : Storage(source) ? (Chest)source : null;
+    internal static Placed? Product(Placed source) => source is FarmPort port ? port.Catch
+        : source.readyForHarvest.Value ? source.heldObject.Value : null;
 
     public static bool CanSupply(Placed source)
     {
         if (Busy(source)) return false;
-        if (source is not Chest chest)
-            return source.readyForHarvest.Value && source.heldObject.Value != null;
+        if (InventoryOf(source) is not { } chest) return Product(source) != null;
         for (int i = 0; i < chest.Items.Count; i++)
             if (chest.Items[i] is { Stack: > 0 }) return true;
         return false;
     }
 
-    internal static bool Idle(Placed machine) => machine is not CrabPot && Machine(machine) && machine.heldObject.Value is null
+    internal static bool Idle(Placed machine) => machine is not (CrabPot or FarmPort) && !machine.IsTapper() && Machine(machine) && machine.heldObject.Value is null
         && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0;
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
@@ -39,8 +43,9 @@ internal static class Production
     public static bool TryMove(Placed source, Placed target, Rule pull = default, Rule send = default)
     {
         if (ReferenceEquals(source, target) || Busy(source) || Busy(target)) return false;
+        if (target is FarmPort building) return Deposit(source, building, pull, send);
         if (target is CrabPot pot) return Bait(source, pot, pull, send);
-        if (source is Chest input && Storage(input))
+        if (InventoryOf(source) is { } input)
         {
             if (target is Chest output && Storage(output))
                 return MoveOne(input, output, pull, send);
@@ -65,7 +70,7 @@ internal static class Production
             finally { Placed.autoLoadFrom = previous; }
         }
 
-        if (!Machine(source) || !source.readyForHarvest.Value || source.heldObject.Value is not { } product
+        if (!Machine(source) || Product(source) is not { } product
             || !Allowed(product, pull, send)) return false;
         int before = product.Stack;
         Placed? remainder;
@@ -109,6 +114,12 @@ internal static class Production
         return Complete(source, product, before, remainder);
     }
 
+    private static bool Deposit(Placed source, FarmPort target, Rule pull, Rule send)
+    {
+        bool Insert(Item? item) => item is Placed { Stack: > 0 } obj && Allowed(item, pull, send) && target.Deposit(obj, send);
+        return TransferOne(source, Insert);
+    }
+
     // Vanilla bait insertion assigns the acting farmer as the owner. Preserve
     // the existing owner and their Luremaster profession on world transfers.
     private static bool Bait(Placed source, CrabPot pot, Rule pull, Rule send)
@@ -122,20 +133,25 @@ internal static class Production
             pot.tileIndexToShow = 713;
             return true;
         }
-        if (source is Chest chest && Storage(chest))
+        return TransferOne(source, Insert);
+    }
+
+    private static bool TransferOne(Placed source, Func<Item?,bool> insert)
+    {
+        if (InventoryOf(source) is { } chest)
         {
             for (int i = 0; i < chest.Items.Count; i++)
             {
                 var item = chest.Items[i];
-                if (!Insert(item)) continue;
+                if (!insert(item)) continue;
                 if (item.Stack == 1) chest.Items.RemoveAt(i);
                 else item.Stack--;
                 return true;
             }
             return false;
         }
-        if (!Machine(source) || !source.readyForHarvest.Value || source.heldObject.Value is not { } product
-            || !Insert(product)) return false;
+        if (!Machine(source) || Product(source) is not { } product
+            || !insert(product)) return false;
         int before = product.Stack;
         if (before > 1) product.Stack--;
         return Complete(source, product, before, before > 1 ? product : null);
@@ -298,6 +314,11 @@ internal static class Production
     private static bool Complete(Placed source, Placed product, int before, Placed? remainder)
     {
         int moved = before - (remainder?.Stack ?? 0);
+        if (source is FarmPort port)
+        {
+            if (remainder == null) port.Collected();
+            return moved > 0;
+        }
         source.heldObject.Value = remainder;
         if (remainder is null)
         {
@@ -311,7 +332,11 @@ internal static class Production
                 pot.shakeTimer = 0;
                 pot.lidFlapping = false;
             }
-            else source.ResetParentSheetIndex();
+            else
+            {
+                source.ResetParentSheetIndex();
+                FarmPort.RestartTapper(source, product);
+            }
         }
         if (moved > 0 && source is not CrabPot)
             MachineDataUtility.UpdateStats(source.GetMachineData()?.StatsToIncrementWhenHarvested, product, moved);
