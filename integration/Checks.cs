@@ -364,6 +364,27 @@ public sealed class Checks : Mod
             Tick();
             Require(shippingBin.Count == 1
                 && shippingBin[0].ItemId == "812" && depot.Items.Single(i => i.ItemId == "812").Stack == 1, "Allowlisted shipping");
+
+            // Clearing a bin list changes the farmhand's manual harvest guard
+            // even though neither end changes its visible mode.
+            var sourceTile = station - Vector2.UnitX;
+            farm.Objects.Remove(sourceTile);
+            farm.Objects.Add(sourceTile,ItemRegistry.Create<Obj>("(BC)105"));
+            var remote = Activator.CreateInstance(ModType("Layout"))!;
+            var mapField = remote.GetType().GetField("Map")!;
+            bool ScanGuard()
+            {
+                var view = entry.GetMethod("ScanView",flags)!.Invoke(null,new[]{farm,remote})!;
+                mapField.SetValue(remote,view);
+                return (bool)view.GetType().GetMethod("Automates",BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(view,new object[]{sourceTile,true})!;
+            }
+            Require(ScanGuard(),"Farmhand sees active tapper route");
+            Set("Revision",feeder.modData[revision]);
+            Set("Rules",pipe.modData["NsTut.Automation/Rules"]);
+            Require(SaveBin() && feeder.modData[modes] == "J4042","Clear shipping list without changing modes");
+            entry.GetMethod("RefreshView",flags)!.Invoke(null,new[]{remote});
+            Require(mapField.GetValue(remote) == null && !ScanGuard(),"Filter change releases farmhand harvest guard");
         }
         var treeTile = new Vector2(12,13);
         var oak = new Tree("1",5);

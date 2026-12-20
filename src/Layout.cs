@@ -9,7 +9,7 @@ internal sealed class Layout
     public readonly GuardReplies Replies = new();
     public readonly MachineSync Machines = new();
     public bool RefreshMachines = true;
-    public List<(StardewValley.Object Pipe, string? Modes)>? RemoteModes;
+    public List<(StardewValley.Object Pipe, string? Modes, string? Revision)>? RemoteModes;
     public Network.Rotation Rotation { get; private set; } = new();
     public readonly Dictionary<Vector2, List<(Pipe Flow, float Progress)>> Pulses = new();
     private readonly List<(List<Network.Hop> Path, long Start)> journeys = new();

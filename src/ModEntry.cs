@@ -367,7 +367,10 @@ public sealed class ModEntry : Mod
         {
             if (!IsPipe(pair.Value)) continue;
             pair.Value.modData.TryGetValue(PortsKey, out var modes);
-            layout.RemoteModes.Add((pair.Value, modes));
+            // A shipping allowlist can enable or remove the last valid destination
+            // without changing the pipe's visual modes.
+            pair.Value.modData.TryGetValue(RevisionKey, out var revision);
+            layout.RemoteModes.Add((pair.Value, modes, revision));
         }
         return Scan(location);
     }
@@ -375,10 +378,11 @@ public sealed class ModEntry : Mod
     private static void RefreshView(Layout layout)
     {
         if (layout.RemoteModes == null) return;
-        foreach (var (pipe, cached) in layout.RemoteModes)
+        foreach (var (pipe, cached, stamp) in layout.RemoteModes)
         {
             pipe.modData.TryGetValue(PortsKey, out var modes);
-            if (cached == modes) continue;
+            pipe.modData.TryGetValue(RevisionKey, out var revision);
+            if (cached == modes && stamp == revision) continue;
             layout.Reset();
             return;
         }
