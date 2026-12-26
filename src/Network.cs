@@ -118,6 +118,8 @@ internal sealed class Network
         if ((!fedHoppers.Contains(tile) && !collecting.Contains(below))
             || machine is Chest or FarmPort or CrabPot || !Production.Enabled(machine, default)) return;
         hopperPairs[below] = (hopper, machine);
+        // A rebuild may interrupt a delivery waiting for a lock or co-op acknowledgement.
+        hopperWake.Add(below);
         loading.Add(below);
     }
 
@@ -308,7 +310,6 @@ internal sealed class Network
             }
             foreach (var target in targets.DistinctBy(e => e.Tile))
             {
-                if (target.Item is Chest { QualifiedItemId: "(BC)275" }) fedHoppers.Add(target.Tile);
                 if (target.Item is Chest) continue;
                 group.FeedsMachine = true;
                 if (!feeders.TryGetValue(target.Tile, out var peers)) feeders[target.Tile] = peers = new();
@@ -326,8 +327,11 @@ internal sealed class Network
                 if (source.Item is not Chest && (distinctTargets.Count > 1 || !distinctTargets.Contains(source.Tile)))
                     collecting.Add(source.Tile);
             foreach (var target in targets)
-                if (target.Item is not Chest && (pulling.Count > 1 || !pulling.Contains(target.Tile)))
-                    loading.Add(target.Tile);
+            {
+                if (pulling.Count == 1 && pulling.Contains(target.Tile)) continue;
+                if (target.Item is Chest { QualifiedItemId: "(BC)275" }) fedHoppers.Add(target.Tile);
+                else if (target.Item is not Chest) loading.Add(target.Tile);
+            }
             foreach (var endpoint in sources.Concat(targets).DistinctBy(e => e.Tile))
             {
                 if (!watchers.TryGetValue(endpoint.Tile, out var list))

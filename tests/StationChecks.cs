@@ -84,18 +84,26 @@ internal static class StationChecks
         hopper.Items.Add(new Machine { QualifiedItemId = "(O)378", Stack = 1 });
         var bank = new Dictionary<Vector2,Machine> { [-Vector2.UnitY] = stock, [Vector2.UnitY] = hopper,
             [2 * Vector2.UnitY] = furnace };
-        var feed = new Network(new[] { (Vector2.Zero, line.Set(Side.South,Port.Auto)) }, t => bank.GetValueOrDefault(t));
+        var lone = new Network(new[] { (Vector2.Zero, line.Set(Side.South,Port.Both)) },
+            t => t.Y > 0 ? bank.GetValueOrDefault(t) : null);
+        lone.RegisterHopper(Vector2.UnitY, hopper, furnace);
+        lone.Run(new(),null);
+        check("lone Both hopper leaves manual loading available", !lone.Automates(2*Vector2.UnitY,false) && furnace.Loads == 0);
+        Network BuildFeed() => new(new[] { (Vector2.Zero, line.Set(Side.South,Port.Auto)) }, t => bank.GetValueOrDefault(t));
+        var feed = BuildFeed();
         feed.RegisterHopper(Vector2.UnitY, hopper, furnace);
         feed.PendingMachine = tile => tile.Y == 2;
         feed.Run(new(),null);
         check("hopper waits for co-op guard", feed.Automates(2*Vector2.UnitY,false) && furnace.Loads == 0);
-        feed.PendingMachine = null;
+        check("last delivery left the supply chest", stock.Items.Count == 0);
+        feed = BuildFeed();
+        feed.RegisterHopper(Vector2.UnitY, hopper, furnace);
         hopper.Locked = true;
         feed.Run(new(),null);
         check("hopper waits for chest lock", furnace.Loads == 0);
         hopper.Locked = false;
         feed.Run(new(),null);
-        check("hopper resumes after lock", furnace.Loads == 1);
+        check("hopper resumes after rebuild and lock", furnace.Loads == 1);
         var mini = Box("248");
         var allow = new Rule(0,false,new[]{"(O)184"});
         check("mini bin refuses default, block and nonmatching filters", !Production.TryMove(a,mini)
