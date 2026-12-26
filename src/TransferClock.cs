@@ -2,6 +2,7 @@ namespace NsTut.Automation;
 
 internal sealed class ModConfig
 {
+    public Dictionary<string, ConnectorOverride> ConnectorOverrides { get; set; } = new();
     public int TransferIntervalMs { get; set; } = 250;
 }
 

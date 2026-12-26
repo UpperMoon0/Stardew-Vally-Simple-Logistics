@@ -10,6 +10,7 @@ namespace StardewValley
         public Field<Object?> heldObject = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
         public int Category, MinutesUntilReady, Loads;
+        public bool canBeShipped() => Category != -999;
         public bool IsTapper() => QualifiedItemId is "(BC)105" or "(BC)264";
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
@@ -39,15 +40,22 @@ namespace StardewValley
             if (ThrowAfterConsumption) throw new InvalidOperationException("after consumption");
             return true;
         }
-        public Data GetMachineData() => new() { AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
+        public Data? GetMachineData() => !QualifiedItemId.StartsWith("(BC)") || this is Objects.Chest ? null
+            : new() { IsIncubator = ItemId is "101" or "254", OutputRules = ItemId is "154" or "DeluxeWormBin" or "10" or "117" or "246" or "231" or "9" or "280" or "127" or "160" or "128" or "MushroomLog" ? null : new[] { new TriggerRule() }, AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
     }
     internal class CostData { public string ItemId => "382"; }
-    internal class Data { public List<CostData>? AdditionalConsumedItems; public object StatsToIncrementWhenHarvested => new(); }
+    internal class TriggerRule
+    {
+        public TriggerRule[] Triggers => new[] { this };
+        public GameData.Machines.MachineOutputTrigger Trigger => GameData.Machines.MachineOutputTrigger.ItemPlacedInMachine;
+    }
+    internal class Data { public bool IsIncubator; public TriggerRule[]? OutputRules; public List<CostData>? AdditionalConsumedItems; public object StatsToIncrementWhenHarvested => new(); }
     internal static partial class Game1 { public static object player => new(); public static object MasterPlayer => player; }
 }
 
 namespace StardewValley.GameData.Machines
 {
+    internal enum MachineOutputTrigger { ItemPlacedInMachine = 1 }
     internal static class MachineDataUtility
     {
         public static int Count;
@@ -67,6 +75,8 @@ namespace StardewValley.Objects
     internal class WoodChipper : Object { public Field<Object?> depositedItem = new(); }
     internal class Chest : Object
     {
+        public Field<bool> fridge = new();
+        public Inventory GetItemsForPlayer() => Items;
         public int GetActualCapacity() => 36;
         public bool Locked;
         public Chest GetMutex() => this;
@@ -100,6 +110,13 @@ namespace StardewValley.Inventories { internal sealed class Inventory : List<Sta
 
 namespace NsTut.Automation
 {
+    internal static class NativeStation
+    {
+        public static bool MenuOpen(StardewValley.Objects.Chest chest) => false;
+        public static StardewValley.Object? Harvest(StardewValley.Object obj) => obj.heldObject.Value;
+        public static int Restarts;
+        public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;
+    }
     internal sealed class FarmPort : StardewValley.Object
     {
         public Microsoft.Xna.Framework.Vector2 Anchor { get; init; }
