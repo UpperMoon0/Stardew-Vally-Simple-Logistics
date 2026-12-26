@@ -63,7 +63,7 @@ Check("collection does not reload", furnace.Reset && furnace.heldObject.Value is
     && !furnace.readyForHarvest.Value && input.Stored == 3 && furnace.Loads == 1 && MachineDataUtility.Count == 3);
 furnace.QualifiedItemId = "(BC)10";
 Transfer(east, Neighbor);
-Check("unsupported machine", furnace.Loads == 1);
+Check("bee house rejects loading", furnace.Loads == 1);
 input.Items.Clear();
 var output = new Chest { QualifiedItemId = "(BC)232" };
 input.Items.Add(new Item { Stack = 2 });
@@ -364,3 +364,4 @@ EndpointChecks.Run(Check);
 MarkerChecks.Run(Check);
 RecipeChecks.Run(Check);
 BothChecks.Run(Check);
+StationChecks.Run(Check);

@@ -1,0 +1,35 @@
+using StardewValley;
+using StardewValley.GameData.Machines;
+using StardewValley.Menus;
+using StardewValley.Objects;
+using Placed = StardewValley.Object;
+
+namespace NsTut.Automation;
+
+internal static class NativeStation
+{
+    internal static bool MenuOpen(Chest bin) => Game1.activeClickableMenu is ItemGrabMenu menu
+        && ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory, bin.Items);
+
+    // Bee houses resolve nearby flowers at collection. Preview without replacing
+    // the stored stack, so rejected filters and full chests leave it intact.
+    internal static Placed? Harvest(Placed machine)
+    {
+        var original = machine.heldObject.Value;
+        if (original == null || machine.lastOutputRuleId.Value is not { } id
+            || machine.GetMachineData() is not { } data || machine.Location == null) return original;
+        var rule = data.OutputRules?.FirstOrDefault(r => r.Id == id);
+        if (rule?.RecalculateOnCollect != true) return original;
+        var input = machine.lastInputItem.Value;
+        var output = MachineDataUtility.GetOutputData(machine, data, rule, input, Game1.player, machine.Location);
+        return MachineDataUtility.GetOutputItem(machine, output, input, Game1.player, true, out _) as Placed ?? original;
+    }
+
+    internal static void Restart(Placed machine, Placed product)
+    {
+        if (machine.Location is not { } location || machine.GetMachineData() is not { } data) return;
+        if (MachineDataUtility.TryGetMachineOutputRule(machine, data, MachineOutputTrigger.OutputCollected,
+            product.getOne(), Game1.player, location, out var rule, out _, out _, out _))
+            machine.OutputMachine(data, rule, machine.lastInputItem.Value, Game1.player, location, probe: false);
+    }
+}

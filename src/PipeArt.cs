@@ -90,6 +90,44 @@ internal static class PipeArt
         _ => Vector2.Zero
     };
 
+    // Insets in world pixels, measured along the centerline of the pipe.
+    // The chipper has a recessed slot between its feet. Tappers are asymmetric.
+    internal static Vector2 MachineOffset(Side side, string id, bool tapper)
+    {
+        if (side == Side.North)
+            return new(0, id switch
+            {
+                "(BC)211" => -20,
+                "(BC)264" => -8,
+                "(BC)17" or "(BC)13" => 0,
+                "(BC)12" or "(BC)163" => -8,
+                "(BC)15" or "(BC)24" or "(BC)16" or "(BC)19" => -4,
+                _ => -12
+            });
+        if (side == Side.South) return Vector2.Zero;
+        float inset = tapper ? (side == Side.East ? 12 : 8) : id switch
+        {
+            "(BC)17" => 8,
+            "(BC)114" or "(BC)163" => 0,
+            _ => 4
+        };
+        return Direction(side) * inset;
+    }
+
+    // Match CrabPot.draw, including its per-column phase. Interpolate the
+    // bank offset across the whole exposed pipe so corners stay connected.
+    internal static (Vector2 Start, Vector2 Rim, float Rotation) PotTube(
+        Side side, Vector2 pipe, Vector2 pot, Vector2 bank, double milliseconds)
+    {
+        var axis = Direction(side);
+        var start = pipe * 64 + new Vector2(32) + axis * 16;
+        int bob = (int)(Math.Sin(milliseconds / 500 + pot.X * 64) * 8 + 8);
+        var center = pot * 64 + new Vector2(32, 32 + bob) + bank;
+        var rim = center - axis * (side == Side.North ? 16 : 24);
+        var delta = rim - start;
+        return (start, rim, MathF.Atan2(-delta.X, delta.Y));
+    }
+
     // Spare atlas cell following the twelve directional markers.
     private static readonly Rectangle Fitting = new(13 * 16, 64, 8, 4);
     private static readonly Rectangle DualFitting = new(14 * 16, 64, 8, 4);
@@ -106,7 +144,7 @@ internal static class PipeArt
     // only free section below a bend or crossing. Use a small brass fitting
     // on the overhanging sprite in those cases, clear of the horizontal run.
     public static (Rectangle Source, Vector2 Offset, float Depth) PullFitting(
-        Side side, Ports visible, bool chest, float depth)
+        Side side, Ports visible, bool chest, float depth, string? id = null, bool tapper = false)
     {
         var source = Arrow(side, visible[side] == Port.Both ? Port.Both : Port.Pull);
         if (side == Side.South && (!chest || visible.Bridge
@@ -116,7 +154,8 @@ internal static class PipeArt
             // chevron. Render immediately above the adjacent object's base.
             return (visible[side] == Port.Both ? DualFitting : Fitting, new Vector2(16, 48), depth + 128f / 20000f);
         }
-        return (source, PullOffset(side, chest), depth + .000004f);
+        var offset = chest || id == null ? PullOffset(side, chest) : MachineOffset(side, id, tapper);
+        return (source, offset, depth + .000004f);
     }
 
     public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)

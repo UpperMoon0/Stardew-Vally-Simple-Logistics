@@ -148,7 +148,10 @@ public sealed class ModEntry : Mod
         };
         helper.Events.Player.Warped += (_, e) =>
         {
-            if (e.IsLocalPlayer && !Context.IsMainPlayer) Layouts.Clear();
+            if (!e.IsLocalPlayer) return;
+            if (!Context.IsMainPlayer) Layouts.Clear();
+            else if (e.NewLocation is StardewValley.Locations.FarmHouse or StardewValley.Locations.IslandFarmHouse)
+                Layouts.GetOrCreateValue(e.NewLocation).Reset();
         };
         helper.Events.World.ChestInventoryChanged += (_, e) =>
         {
@@ -166,6 +169,8 @@ public sealed class ModEntry : Mod
             }
             foreach (var pair in e.Added)
             {
+                if (pair.Value is Chest && Production.Shipping(pair.Value))
+                    pair.Value.modData[MiniBinKey] = Guid.NewGuid().ToString("N");
                 if (IsPipe(pair.Value)) Stamp(pair.Value);
                 // A moved machine must not inherit its old location's guard.
                 else if (Production.Machine(pair.Value)) pair.Value.modData.Remove(MachineSync.Key);
@@ -248,6 +253,7 @@ public sealed class ModEntry : Mod
     {
         if (__instance is CrabPot pot) RefreshPot(pot);
         if (__1 || Context.IsMainPlayer || __0 != Game1.player) return true;
+        if (Production.Grabber(__instance)) return AllowManual(__instance, true);
         if (__instance is CrabPot && !__instance.readyForHarvest.Value)
             return AllowManual(__instance, false) && AllowManual(__instance, true);
         return !__instance.readyForHarvest.Value || AllowManual(__instance, true);
@@ -323,9 +329,19 @@ public sealed class ModEntry : Mod
 
     // An Allow list for bait, storage or a different bin must never become a
     // sale instruction. Bind each side to the saved building identity.
-    private static Guid BinAt(GameLocation location, Vector2 tile, Side side) =>
-        FarmPort.At(location, Network.Next(tile, side)) is FarmPort { Shipping: true } bin
-            ? bin.BuildingId : Guid.Empty;
+    private const string MiniBinKey = "NsTut.Automation/MiniBin";
+    private static Guid BinAt(GameLocation location, Vector2 tile, Side side)
+    {
+        var obj = FarmPort.At(location, Network.Next(tile, side));
+        if (obj is FarmPort { Shipping: true } bin) return bin.BuildingId;
+        if (obj is not Chest || !Production.Shipping(obj)) return Guid.Empty;
+        if (obj.modData.TryGetValue(MiniBinKey, out var saved) && Guid.TryParseExact(saved, "N", out var id)
+            && id != Guid.Empty) return id;
+        if (!Context.IsMainPlayer) return Guid.Empty;
+        id = Guid.NewGuid();
+        obj.modData[MiniBinKey] = id.ToString("N");
+        return id;
+    }
 
     private static Guid[] ShippingBins(GameLocation location, Vector2 tile) =>
         Ports.Sides.Select(side => BinAt(location, tile, side)).ToArray();
@@ -408,45 +424,69 @@ public sealed class ModEntry : Mod
         map.MissingPulls.TryGetValue(tile, out int missing);
         foreach (var side in Ports.Sides)
         {
-            // Fill the gap with a visual tube, never with placed water objects.
-            var end = position;
+            var mode = visible[side];
+            var marker = PipeArt.Marker(side, mode, missing, hover);
+            if ((mode is Port.Closed or Port.Link) && marker == null) continue;
             if (map.Extensions.TryGetValue((tile,side), out var potTile)
                 && location.Objects.TryGetValue(potTile, out var device) && device is CrabPot pot)
             {
-                var step = Network.Next(Vector2.Zero,side);
-                for (var pos = tile + step; pos != potTile; pos += step)
+                var bank = pot.directionOffset.Value;
+                var (start, rim, rotation) = PipeArt.PotTube(side, tile, potTile, bank + pot.shake,
+                    Game1.currentGameTime.TotalGameTime.TotalMilliseconds);
+                var length = Vector2.Distance(start, rim);
+                __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, start), PipeArt.Straight(Side.South),
+                    Color.White * __3, rotation, new Vector2(8, 0), new Vector2(4, length / 16), SpriteEffects.None, depth);
+                if (marker.HasValue)
                 {
-                    end += step * 64;
-                    __0.Draw(sheet, end, PipeArt.Straight(side), Color.White * __3,
-                        0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
+                    float front = (potTile.Y * 64 + bank.Y + potTile.X % 4) / 10000f + .00001f;
+                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, rim), PipeArt.Arrow(Side.South, mode),
+                        Color.White * __3, rotation, new Vector2(8, 16), 4f, SpriteEffects.None, front);
                 }
-                // Stardew pushes the pot away from the bank. Extend the
-                // straight section under the pot rather than stopping at water.
-                float reach = Math.Max(0, Vector2.Dot(pot.directionOffset.Value, step));
-                if (reach > 0)
-                {
-                    end += step * reach;
-                    var strip = PipeArt.Straight(side);
-                    var dest = new Rectangle((int)end.X, (int)end.Y,
-                        step.X == 0 ? 64 : (int)reach, step.Y == 0 ? 64 : (int)reach);
-                    if (step.X > 0) dest.X += 64 - dest.Width;
-                    if (step.Y > 0) dest.Y += 64 - dest.Height;
-                    __0.Draw(sheet, dest, strip, Color.White * __3, 0f, Vector2.Zero, SpriteEffects.None, depth);
-                }
+                continue;
             }
-            if (PipeArt.Sleeve(side, visible[side]) is { } sleeve)
+            var adjacent = Network.Next(tile, side);
+            var target = mode is Port.Pull or Port.Both ? FarmPort.At(location, adjacent) : null;
+            if (PipeArt.Sleeve(side, mode) is { } sleeve)
             {
                 float neighborDepth = depth + Pipe.Offset(side).Y * 64 / 20000f;
-                __0.Draw(sheet, end + sleeve.Offset, sleeve.Source, Color.White * __3,
-                    0f, Vector2.Zero, 4f, SpriteEffects.None, neighborDepth);
+                var start = sleeve.Offset;
+                var scale = new Vector2(4);
+                // Reach the recessed slot between the wood chipper's feet.
+                if (side == Side.North && location.Objects.TryGetValue(adjacent, out var machine)
+                    && machine is WoodChipper)
+                {
+                    start.Y = PipeArt.MachineOffset(side, machine.QualifiedItemId, false).Y;
+                    scale.Y = -start.Y / sleeve.Source.Height;
+                }
+                __0.Draw(sheet, position + start, sleeve.Source, Color.White * __3,
+                    0f, Vector2.Zero, scale, SpriteEffects.None, neighborDepth);
             }
-            var marker = PipeArt.Marker(side, visible[side], missing, hover);
             if (!marker.HasValue) continue;
-            var (source, offset, markerDepth) = visible[side] is Port.Pull or Port.Both
-                ? PipeArt.PullFitting(side, visible, side == Side.South
-                    && location.Objects.TryGetValue(Network.Next(tile, side), out var neighbor) && neighbor is Chest, depth)
-                : (marker.Value, Vector2.Zero, depth + .000004f);
-            __0.Draw(sheet, end + offset, source, Color.White * __3,
+            var source = marker.Value;
+            var offset = Vector2.Zero;
+            var markerDepth = depth + .000004f;
+            if (mode is Port.Pull or Port.Both)
+            {
+                if (target is FarmPort building && map.Outlets.TryGetValue(building.Anchor, out var outlet)
+                    && building.Outlet is { } output)
+                {
+                    // The sleeve enters the building at the selected edge. The
+                    // shared head sits on the actual bin or bucket, facing out.
+                    if (outlet.Pipe != tile || outlet.Side != side) continue;
+                    var lip = output * 64 + new Vector2(0, building.Pond ? 24 : 40);
+                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, lip), PipeArt.Arrow(Side.North, outlet.Mode),
+                        Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
+                    continue;
+                }
+                bool tapper = target?.IsTapper() == true;
+                (source, offset, markerDepth) = PipeArt.PullFitting(side, visible, target is Chest,
+                    depth, target?.QualifiedItemId, tapper);
+                // Use the object's own layer for the overhanging southern face.
+                if (side == Side.South && target != null)
+                    markerDepth = ((adjacent.Y + 1) * 64 + (tapper ? 2 : -24)) / 10000f
+                        + adjacent.X * (tapper ? .000001f : .00001f) + .00002f;
+            }
+            __0.Draw(sheet, position + offset, source, Color.White * __3,
                 0f, Vector2.Zero, 4f, SpriteEffects.None, markerDepth);
         }
 
@@ -626,7 +666,9 @@ public sealed class ModEntry : Mod
     {
         var location = Game1.currentLocation;
         var tile = new Vector2(entry.X, entry.Y);
-        if (FarmPort.At(location, tile) is FarmPort { MenuOpen: true }) return false;
+        var endpoint = FarmPort.At(location, tile);
+        if (endpoint is FarmPort { MenuOpen: true } || endpoint != null && Production.Grabber(endpoint)
+            && Production.Busy(endpoint)) return false;
         var data = location.Objects.TryGetValue(tile, out var machine) ? machine.modData : location.getBuildingAt(tile)?.modData;
         return data?.TryGetValue(MachineSync.Key, out var stamp) == true && stamp == entry.Stamp;
     }

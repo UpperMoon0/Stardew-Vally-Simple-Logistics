@@ -8,41 +8,79 @@ namespace NsTut.Automation;
 
 internal static class Production
 {
-    private static bool Storage(Placed obj) => obj is Chest &&
-        obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest";
+    internal static bool Storage(Placed obj) => obj is Chest chest && (chest.fridge.Value ||
+        obj.QualifiedItemId is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest"
+            or "(BC)216" or "(BC)256" or "(BC)275");
 
-    internal static bool Machine(Placed obj) => obj is CrabPot or FarmPort || obj.IsTapper() || obj.QualifiedItemId is
-        "(BC)12" or "(BC)15" or "(BC)24" or "(BC)16" or "(BC)17" or "(BC)19" or "(BC)13"
-        or "(BC)211" or "(BC)114" or "(BC)20" or "(BC)163";
+    internal static bool Shipping(Placed obj) => obj is FarmPort { Shipping: true } or Chest { QualifiedItemId: "(BC)248" };
+    internal static bool Grabber(Placed obj) => obj.QualifiedItemId == "(BC)165";
+    internal static bool Machine(Placed obj) => obj is CrabPot or FarmPort || Grabber(obj)
+        || obj is not Chest && (obj.IsTapper() || obj.GetMachineData() != null);
 
-    public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Machine(obj));
+    public static bool Endpoint(Placed? obj) => obj != null && (Storage(obj) || Shipping(obj) || Machine(obj));
 
-    // The game's mutex covers both local and remote chest menus.
-    internal static bool Busy(Placed obj) => obj is FarmPort port ? port.Locked : obj is Chest chest && chest.GetMutex().IsLocked();
+    internal static bool CanPull(Placed obj) => !Shipping(obj)
+        && obj.QualifiedItemId is not ("(BC)101" or "(BC)254" or "(BC)156")
+        && (obj is Chest or FarmPort or CrabPot || obj.GetMachineData()?.IsIncubator != true);
+
+    internal static bool CanLoad(Placed obj)
+    {
+        if (obj is FarmPort port) return !port.Pond;
+        if (obj is Chest or CrabPot) return true;
+        if (Grabber(obj) || obj.IsTapper()) return false;
+        var data = obj.GetMachineData();
+        return data?.OutputRules?.Any(rule => rule.Triggers?.Any(trigger =>
+            (trigger.Trigger & MachineOutputTrigger.ItemPlacedInMachine) != 0) == true) == true;
+    }
+
+    internal static bool Enabled(Placed obj, Rule receive) => CanLoad(obj)
+        && (!(Shipping(obj) || obj.QualifiedItemId is "(BC)265" or "(BC)Anvil")
+            || receive.HasFilter && !receive.Exclude);
+
+    internal static bool Busy(Placed obj) => obj is FarmPort port ? port.Locked
+        : obj is Chest chest ? chest.GetMutex().IsLocked()
+        : Grabber(obj) && (obj.heldObject.Value is not Chest bin || bin.GetMutex().IsLocked() || NativeStation.MenuOpen(bin));
 
     internal static Chest? InventoryOf(Placed source) => source is FarmPort port ? port.Output
-        : Storage(source) ? (Chest)source : null;
+        : Grabber(source) ? source.heldObject.Value as Chest : Storage(source) ? (Chest)source : null;
     internal static Placed? Product(Placed source) => source is FarmPort port ? port.Catch
-        : source.readyForHarvest.Value ? source.heldObject.Value : null;
+        : source.readyForHarvest.Value && !Grabber(source) ? NativeStation.Harvest(source) : null;
+
+    internal static void RefreshGrabber(Placed source)
+    {
+        if (Grabber(source) && InventoryOf(source) is { } bin && bin.Items.CountItemStacks() == 0)
+            source.showNextIndex.Value = false;
+    }
 
     public static bool CanSupply(Placed source)
     {
-        if (Busy(source)) return false;
-        if (InventoryOf(source) is not { } chest) return Product(source) != null;
-        for (int i = 0; i < chest.Items.Count; i++)
-            if (chest.Items[i] is { Stack: > 0 }) return true;
+        if (!CanPull(source) || Busy(source)) return false;
+        if (InventoryOf(source) is not { } chest)
+            return source is FarmPort port ? port.Catch != null : source.readyForHarvest.Value && source.heldObject.Value != null;
+        var inventory = chest.GetItemsForPlayer();
+        for (int i = 0; i < inventory.Count; i++)
+            if (inventory[i] is { Stack: > 0 }) return true;
         return false;
     }
 
-    internal static bool Idle(Placed machine) => machine is not (CrabPot or FarmPort) && !machine.IsTapper() && Machine(machine) && machine.heldObject.Value is null
-        && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0;
+    internal static bool Idle(Placed machine) => machine is not (CrabPot or FarmPort or Chest) && machine.heldObject.Value is null
+        && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0 && CanLoad(machine);
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
         pull.Accepts(item.QualifiedItemId) && send.Accepts(item.QualifiedItemId);
 
     public static bool TryMove(Placed source, Placed target, Rule pull = default, Rule send = default)
     {
-        if (ReferenceEquals(source, target) || Busy(source) || Busy(target)) return false;
+        if (ReferenceEquals(source, target) || Busy(source) || Busy(target) || !CanPull(source) || !Enabled(target, send)) return false;
+        try { return Move(source, target, pull, send); }
+        finally { RefreshGrabber(source); }
+    }
+
+    private static bool Move(Placed source, Placed target, Rule pull, Rule send)
+    {
+        if (target is Chest mini && Shipping(mini))
+            return TransferOne(source, item => item is Placed { Stack: > 0 } obj && obj.canBeShipped()
+                && Allowed(obj, pull, send) && mini.addItem(obj.getOne()) == null);
         if (target is FarmPort building) return Deposit(source, building, pull, send);
         if (target is CrabPot pot) return Bait(source, pot, pull, send);
         if (InventoryOf(source) is { } input)
@@ -53,15 +91,16 @@ internal static class Production
 
             // Mirror the game's hopper for eligible primary inputs. Auxiliary fuel
             // still comes from this chest, never from the player's backpack.
+            var inventory = input.GetItemsForPlayer();
             var previous = Placed.autoLoadFrom;
             try
             {
                 if (!pull.HasFilter && !send.HasFilter)
-                    return target.AttemptAutoLoad(input.Items, Game1.player);
-                Placed.autoLoadFrom = input.Items;
-                for (int i = 0; i < input.Items.Count; i++)
+                    return target.AttemptAutoLoad(inventory, Game1.player);
+                Placed.autoLoadFrom = inventory;
+                for (int i = 0; i < inventory.Count; i++)
                 {
-                    var item = input.Items[i];
+                    var item = inventory[i];
                     if (item is { Stack: > 0 } && Allowed(item, pull, send)
                         && target.performObjectDropInAction(item, false, Game1.player, false)) return true;
                 }
@@ -140,11 +179,12 @@ internal static class Production
     {
         if (InventoryOf(source) is { } chest)
         {
-            for (int i = 0; i < chest.Items.Count; i++)
+            var inventory = chest.GetItemsForPlayer();
+            for (int i = 0; i < inventory.Count; i++)
             {
-                var item = chest.Items[i];
+                var item = inventory[i];
                 if (!insert(item)) continue;
-                if (item.Stack == 1) chest.Items.RemoveAt(i);
+                if (item.Stack == 1) inventory.RemoveAt(i);
                 else item.Stack--;
                 return true;
             }
@@ -200,7 +240,7 @@ internal static class Production
             {
                 if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest) continue;
                 Batch? local = null;
-                foreach (var item in chest.Items)
+                foreach (var item in chest.GetItemsForPlayer())
                 {
                     if (item is not { Stack: > 0 } || item.QualifiedItemId == primary.QualifiedItemId) continue;
                     foreach (var cost in costs)
@@ -258,13 +298,14 @@ internal static class Production
                 {
                     // Route alternatives may enumerate different slots of one
                     // chest out of order. Never remove a shifted neighbour.
-                    if (left == 0)
-                        for (int slot = 0; slot < chest.Items.Count; slot++)
-                            if (ReferenceEquals(chest.Items[slot], supply.Item))
-                            {
-                                chest.Items.RemoveAt(slot);
-                                break;
-                            }
+                    if (left != 0) continue;
+                    var inventory = chest.GetItemsForPlayer();
+                    for (int slot = 0; slot < inventory.Count; slot++)
+                        if (ReferenceEquals(inventory[slot], supply.Item))
+                        {
+                            inventory.RemoveAt(slot);
+                            break;
+                        }
                 }
                 else
                 {
@@ -335,6 +376,7 @@ internal static class Production
             else
             {
                 source.ResetParentSheetIndex();
+                NativeStation.Restart(source, product);
                 FarmPort.RestartTapper(source, product);
             }
         }
@@ -345,9 +387,10 @@ internal static class Production
 
     private static bool MoveOne(Chest source, Chest destination, Rule pull, Rule send)
     {
-        for (int i = 0; i < source.Items.Count; i++)
+        var inventory = source.GetItemsForPlayer();
+        for (int i = 0; i < inventory.Count; i++)
         {
-            var item = source.Items[i];
+            var item = inventory[i];
             if (item is null || item.Stack <= 0 || !Allowed(item, pull, send))
                 continue;
             if (MoveSlot(source, destination, i)) return true;
@@ -359,7 +402,10 @@ internal static class Production
     internal static bool MoveSlot(Chest source, Chest destination, int i)
     {
         if (Busy(source) || Busy(destination)) return false;
-        var item = source.Items[i];
+        var inventory = source.GetItemsForPlayer();
+        var output = destination.GetItemsForPlayer();
+        if (ReferenceEquals(inventory, output)) return false;
+        var item = inventory[i];
         if (item.Stack > 1)
         {
             if (destination.addItem(item.getOne()) != null) return false;
@@ -371,18 +417,18 @@ internal static class Production
         // into a stack, so failed probes needn't dirty the source inventory.
         // Chest.addItem compacts empty slots first. Inventory.Contains(null)
         // always returns false, even when a slot is vacant.
-        bool detach = destination.Items.CountItemStacks() < destination.GetActualCapacity();
-        if (detach) source.Items[i] = null!;
+        bool detach = output.CountItemStacks() < destination.GetActualCapacity();
+        if (detach) inventory[i] = null!;
         try
         {
             if (destination.addItem(item) != null) return false;
-            source.Items.RemoveAt(i);
+            inventory.RemoveAt(i);
             detach = false;
             return true;
         }
         finally
         {
-            if (detach && !destination.Items.Contains(item)) source.Items[i] = item;
+            if (detach && !output.Contains(item)) inventory[i] = item;
         }
     }
 }

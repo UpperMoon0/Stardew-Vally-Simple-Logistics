@@ -13,6 +13,44 @@ internal static class MarkerChecks
             removed.South == Port.Closed && removed.Rules.South == default && removed.Rules.West == rule
             && removed.Set(Side.South, Port.Auto).Rules.South == default);
 
+        foreach (var mode in new[] { Port.Pull, Port.Both })
+        {
+            Vector2 Offset(Side side, string id, bool tapper = false) =>
+                PipeArt.PullFitting(side, Ports.Shut.Set(side, mode), false, 0f, "(BC)" + id, tapper).Offset;
+            check($"{mode} follows machine recesses",
+                Offset(Side.North, "211").Y == -20 && Offset(Side.North, "114").Y == -12
+                && Offset(Side.North, "20").Y == -12 && Offset(Side.East, "17").X == 8
+                && Offset(Side.West, "17").X == -8 && Offset(Side.North, "17").Y == 0
+                && Offset(Side.East, "105", true).X == 12 && Offset(Side.West, "264", true).X == -8
+                && Offset(Side.North, "264", true).Y == -8 && Offset(Side.North, "105", true).Y == -12);
+        }
+        foreach (var side in Ports.Sides)
+        for (int distance = 1; distance <= Network.Reach; distance++)
+        {
+            var (dx, dy) = Pipe.Offset(side);
+            var axis = new Vector2(dx, dy);
+            var pot = new Vector2(0, 8);
+            var pipe = pot - distance * axis;
+            var bank = new Vector2(32, -42);
+            var high = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 750);
+            var low = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 250);
+            var forward = new Vector2(-MathF.Sin(high.Rotation), MathF.Cos(high.Rotation));
+            check($"pot fitting follows shore and bob {side} at {distance}",
+                low.Rim - high.Rim == new Vector2(0,16)
+                && high.Rim == pot * 64 + bank + new Vector2(32) - axis * (side == Side.North ? 16 : 24)
+                && Vector2.Distance(forward, Vector2.Normalize(high.Rim - high.Start)) < .00001f);
+        }
+        var building = new FarmPort { Anchor = new Vector2(3, 4) };
+        var edges = new[] { (Vector2.Zero, Ports.Shut.Set(Side.East, Port.Pull)),
+            (new Vector2(0,1), Ports.Shut.Set(Side.East, Port.Both)) };
+        foreach (var order in new[] { edges, edges.Reverse().ToArray() })
+        {
+            var map = new Network(order, tile => tile.X == 1 ? building : null);
+            check("one shared building outlet prefers Both regardless of scan order",
+                map.Outlets.Count == 1 && map.Outlets[building.Anchor] == (new Vector2(0,1), Side.East, Port.Both)
+                && map.Visible[Vector2.Zero].East == Port.Pull);
+        }
+
         var sheet = PipeArt.Build();
         const float depth = 4f / 20000f;
         foreach (bool chest in new[] { false, true })

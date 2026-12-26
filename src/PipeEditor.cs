@@ -13,6 +13,8 @@ internal static class PipeEditor
         var icons = new Dictionary<string, Item>();
         var neighbors = new Dictionary<Side, string>();
         var pipeSides = new HashSet<Side>();
+        var harvest = new HashSet<Side>();
+        var receive = new HashSet<Side>();
         var samples = new List<string>();
         void Sample(Item? item)
         {
@@ -33,11 +35,14 @@ internal static class PipeEditor
                 continue;
             }
             if (obj.ItemId != PipeAssets.Id && !Production.Endpoint(obj)) continue;
-            neighbors[side] = obj.QualifiedItemId;
+            neighbors[side] = obj is Chest && !location.Objects.ContainsKey(Network.Next(tile, side))
+                ? "(BC)216" : obj.QualifiedItemId;
             if (obj.ItemId == PipeAssets.Id) pipeSides.Add(side);
-            if (obj is Chest chest)
+            else if (!Production.CanPull(obj)) receive.Add(side);
+            else if (!Production.CanLoad(obj)) harvest.Add(side);
+            if (Production.InventoryOf(obj) is { } chest)
             {
-                foreach (var item in chest.Items) Sample(item);
+                foreach (var item in chest.GetItemsForPlayer()) Sample(item);
             }
             else Sample(obj.heldObject.Value);
         }
@@ -83,8 +88,10 @@ internal static class PipeEditor
 
         return new PipeMenu(ports, save, neighbors, samples, Label, DrawItem,
             (batch, rect, shape) => batch.Draw(atlas, rect, PipeArt.Shape(shape), Color.White),
-            () => Game1.objectData.Keys.Select(id => "(O)" + id), pipeSides, Preview,
+            () => Game1.objectData.Keys.Select(id => "(O)" + id)
+                .Concat(Game1.bigCraftableData.Keys.Select(id => "(BC)" + id))
+                .Concat(DataLoader.Trinkets(Game1.content).Keys.Select(id => "(TR)" + id)), pipeSides, Preview,
             // Stardew uses category -999 for breakable stones and other debris.
-            id => ItemRegistry.GetData(id)?.Category == -999);
+            id => ItemRegistry.GetData(id)?.Category == -999, harvest, receive);
     }
 }

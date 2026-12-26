@@ -179,6 +179,113 @@ public sealed class Checks : Mod
         entry.GetMethod("UnplugNeighbors", flags)!.Invoke(null, new object[] { room, new Vector2(1,1) });
         Require(previous != pipe.modData[revision], "Removing default Receive invalidates stale editors");
 
+        // Read the installed machine catalog, including passive producers whose
+        // definitions have no item insertion trigger.
+        var production = ModType("Production");
+        var passive = new HashSet<string>("10 154 DeluxeWormBin 117 246 231 9 105 264 280 127 160 128 MushroomLog".Split(' '));
+        var incubators = new HashSet<string> { "101", "254", "156" };
+        var catalog = DataLoader.Machines(Game1.content);
+        foreach (var id in catalog.Keys)
+        {
+            var machine = ItemRegistry.Create<Obj>(id);
+            Require((bool)production.GetMethod("Endpoint")!.Invoke(null,new object[]{machine})!, "Machine " + id);
+            bool pull = (bool)production.GetMethod("CanPull", flags)!.Invoke(null,new object[]{machine})!;
+            bool accepts = (bool)production.GetMethod("CanLoad", flags)!.Invoke(null,new object[]{machine})!;
+            Require(pull != incubators.Contains(machine.ItemId) && accepts != passive.Contains(machine.ItemId),
+                $"Directions {id} pull={pull} load={accepts}");
+        }
+        foreach (var (id, baitId) in new[] { ("154","685"), ("DeluxeWormBin","DeluxeBait") })
+        {
+            var bin = Place(id == "154" ? 30 : 31, id);
+            bin.heldObject.Value = ItemRegistry.Create<Obj>("(O)" + baitId, 2);
+            bin.readyForHarvest.Value = true;
+            var first = new CrabPot();
+            var second = new CrabPot();
+            Require(Move(bin,first) && first.bait.Value?.ItemId == baitId && bin.readyForHarvest.Value
+                && bin.heldObject.Value?.Stack == 1 && !Move(bin,first), id + " partial supply");
+            Require(Move(bin,second) && second.bait.Value?.ItemId == baitId && !bin.readyForHarvest.Value
+                && bin.heldObject.Value?.ItemId == baitId && bin.MinutesUntilReady > 0, id + " next batch");
+        }
+        var gemMachine = Place(32,"21");
+        var gems = new Chest(true);
+        gems.Items.Add(ItemRegistry.Create("(O)72"));
+        Require(Move(gems,gemMachine), "Load crystalarium");
+        gemMachine.MinutesUntilReady = 0;
+        gemMachine.readyForHarvest.Value = true;
+        Require(Move(gemMachine,gems) && gems.Items[0].ItemId == "72" && gemMachine.heldObject.Value?.ItemId == "72"
+            && gemMachine.MinutesUntilReady > 0, "Crystalarium repeats");
+        var grabber = Place(33,"165");
+        var inside = new Chest(true);
+        grabber.heldObject.Value = inside;
+        grabber.showNextIndex.Value = true;
+        inside.Items.Add(ItemRegistry.Create("(O)184"));
+        Require(Move(grabber,gems) && !grabber.showNextIndex.Value && inside.isEmpty(), "Auto-grabber empties");
+        bool AllowedMove(Obj source, Obj destination, string id)
+        {
+            var allow = Activator.CreateInstance(rule,0,false,new[] { id });
+            return (bool)move.Invoke(null,new[] { source, destination, empty, allow })!;
+        }
+        var mini = new Chest(true,new Vector2(34,1),"248");
+        Require(!Move(gems,mini) && AllowedMove(gems,mini,"(O)72") && mini.GetItemsForPlayer()[0].ItemId == "72"
+            && !Move(mini,gems), "Mini shipping requires allow list and never returns items");
+        var junimo = new Chest(true,new Vector2(35,1),"256");
+        var shared = new Chest(true,new Vector2(36,1),"256");
+        var hopperChest = new Chest(true,new Vector2(37,1),"275");
+        var fridge = new Chest("216",new Vector2(38,1),217,2);
+        fridge.fridge.Value = true;
+        Require(Move(gems,junimo) && !Move(junimo,shared) && shared.GetItemsForPlayer()[0].ItemId == "184"
+            && Move(shared,hopperChest) && Move(hopperChest,fridge) && Move(fridge,gems), "Shared storage and fridge");
+        var home = new FarmHouse { fridgePosition = new Point(5,6) };
+        var island = new IslandFarmHouse { fridgePosition = new Point(6,7) };
+        foreach (var (house,pos,kitchen) in new (GameLocation,Point,Chest)[] {
+            (home,home.fridgePosition,home.fridge.Value), (island,island.fridgePosition,island.fridge.Value) })
+        {
+            var at = ModType("FarmPort").GetMethod("At",flags)!.Invoke(null,new object[]{house,pos.ToVector2()});
+            Require(ReferenceEquals(at,kitchen) && Move(gems,kitchen) && Move(kitchen,gems), "Built-in fridge");
+        }
+        int stationX = 40;
+        foreach (var (id,ingredient,amount,coal) in new[] {
+            ("HeavyFurnace","378",25,3), ("FishSmoker","145",1,1), ("BaitMaker","145",1,0),
+            ("Dehydrator","398",5,0), ("25","24",1,0), ("158","766",100,0),
+            ("90","881",5,0), ("182","535",1,0), ("156","680",1,0) })
+        {
+            var target = Place(stationX++,id);
+            var supply = new Chest(true);
+            supply.Items.Add(ItemRegistry.Create("(O)" + ingredient,amount));
+            if (coal > 0) supply.Items.Add(ItemRegistry.Create("(O)382",coal));
+            Require(Move(supply,target) && target.heldObject.Value != null && supply.Items.CountItemStacks() == 0,
+                "Native processing " + id);
+        }
+        var salvage = Place(stationX++,"265");
+        var crafts = new Chest(true);
+        crafts.Items.Add(ItemRegistry.Create("(BC)13"));
+        Require(!Move(crafts,salvage) && AllowedMove(crafts,salvage,"(BC)13")
+            && salvage.heldObject.Value != null, "Deconstructor opt-in");
+        var anvil = Place(stationX++,"Anvil");
+        var trinkets = new Chest(true);
+        trinkets.Items.Add(ItemRegistry.Create("(TR)FairyBox"));
+        trinkets.Items.Add(ItemRegistry.Create("(O)337",3));
+        var previousLocation = Game1.currentLocation;
+        try
+        {
+            // Vanilla OutputAnvil plays its hammer sound in the current room.
+            Game1.currentLocation = room;
+            Require(!Move(trinkets,anvil) && AllowedMove(trinkets,anvil,"(TR)FairyBox")
+                && anvil.heldObject.Value?.QualifiedItemId == "(TR)FairyBox" && trinkets.Items.CountItemStacks() == 0, "Anvil opt-in");
+        }
+        finally { Game1.currentLocation = previousLocation; }
+        foreach (var (id,egg,kind) in new[] { ("101","176","Big Coop"), ("254","289","Big Barn") })
+        {
+            var parent = Building.CreateInstanceFromId(kind, new Vector2(1,1));
+            var barn = new AnimalHouse { ParentBuilding = parent };
+            var nest = ItemRegistry.Create<Obj>("(BC)" + id);
+            barn.Objects.Add(new Vector2(3,3),nest);
+            var eggs = new Chest(true);
+            eggs.Items.Add(ItemRegistry.Create("(O)" + egg));
+            Require(Move(eggs,nest) && nest.heldObject.Value?.ItemId == egg, "Load " + kind);
+            nest.readyForHarvest.Value = true;
+            Require(!Move(nest,eggs), "Leave hatching to the game");
+        }
         var pot = new CrabPot();
         room.Objects.Add(new Vector2(12,1), pot);
         var baitBox = new Chest(true);
@@ -240,6 +347,17 @@ public sealed class Checks : Mod
         Tick();
         Require(trap.bait.Value != null && trap.heldObject.Value == null && suppliesBox.Items[0].Stack == 1
             && suppliesBox.Items[1]?.QualifiedItemId == "(O)717", "Both returns catch and reloads bait");
+        var worms = ItemRegistry.Create<Obj>("(BC)154");
+        worms.heldObject.Value = ItemRegistry.Create<Obj>("(O)685");
+        worms.readyForHarvest.Value = true;
+        shore.Objects.Add(bank - Vector2.UnitY, worms);
+        trap.bait.Value = null;
+        bankPipe.modData[modes] = "J2544";
+        network = entry.GetMethod("Scan", flags)!.Invoke(null, new object[] { shore })!;
+        turns = Activator.CreateInstance(ModType("Network+Rotation"));
+        Tick();
+        Require(trap.bait.Value?.ItemId == "685" && worms.MinutesUntilReady > 0, "Worm bin to offshore pot through pipe");
+        bankPipe.modData[modes] = "J4545";
         shore.Objects.Add(bank + Vector2.UnitX, ItemRegistry.Create<Obj>("(BC)71"));
         shore.Objects.Remove(waterTile);
         entry.GetMethod("UnplugShore", flags)!.Invoke(null,new object[]{shore,waterTile});
@@ -284,7 +402,13 @@ public sealed class Checks : Mod
         const string machineKey = "NsTut.Automation/Machine";
         var buildingLayout = Activator.CreateInstance(ModType("Layout"));
         void Sync() => entry.GetMethod("SyncMachines",flags)!.Invoke(null,new[]{farm,buildingLayout,network});
+        Vector2? Outlet()
+        {
+            var port = ModType("FarmPort").GetMethod("At",flags)!.Invoke(null,new object[]{farm,edge})!;
+            return (Vector2?)port.GetType().GetProperty("Outlet",BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(port);
+        }
         var mill = Install("Mill");
+        Require(Outlet() == edge + new Vector2(3,0), "Empty mill head on collection box");
         Sync();
         Require(mill.modData[machineKey].StartsWith("B"), "Co-op mill protects both directions");
         DrawEditor("Mill");
@@ -310,6 +434,7 @@ public sealed class Checks : Mod
         Tick();
         Require(flour.Items.Count == 0 && depot.Items.Any(i => i.ItemId == "246"), "Mill returns flour");
         var pond = (FishPond)Install("Fish Pond");
+        Require(Outlet() == pond.GetItemBucketTile(), "Empty pond head on collection bucket");
         Sync();
         Require(pond.modData[machineKey].StartsWith("H"), "Co-op pond protects only harvest");
         feeder.modData[modes] = "J4240";
