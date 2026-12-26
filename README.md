@@ -111,6 +111,26 @@ Place a pipe directly beside the building footprint or tapped tree trunk. Multip
 
 Ponds and tappers start on **Idle**. Pull collects the pond bucket without manual fishing XP and lets a tapped tree start its next cycle after collection. If storage fills up, the remaining product stays in place. Mini-shipping bins use their own storage capacity and the host’s inventory partition.
 
+## Adjusting connector alignment
+
+Pipes measure the visible edges of standard 16×32 station sprites automatically. The tube and the head use the same contact point for Receive, Pull and Both. You normally need no settings for a new machine.
+
+For custom artwork, edit `ConnectorOverrides` in `Mods/NsTut.Automation/config.json` and restart the game. For example, to adjust only the left and bottom faces of the Worm Bin, keep your other settings and add this entry.
+
+```json
+{
+  "TransferIntervalMs": 250,
+  "ConnectorOverrides": {
+    "(BC)154": { "Left": 12, "Bottom": 16 }
+  }
+}
+```
+
+- Use the qualified item ID, such as `(BC)DeluxeWormBin` or `(BC)Author.Mod_Machine`. The built-in refrigerators share `KitchenFridge`. For the moving crab pot use `(O)710`. Building sleeve keys include `Building/Mill` and `Building/Fish Pond`. Their shared output markers follow the game’s box and bucket locations.
+- Name the face of the **machine**. A pipe to its left uses `Left`. A pipe below it uses `Bottom`. Omit any face to keep the automatic value.
+- Each value is the distance into the 64-pixel tile from that edge. Zero touches the tile boundary. Try steps of 4 world pixels, equal to one sprite pixel. Values are limited to 0–32. For tall sprites, `Top` also accepts −32 to 0 so the head can sit above the tile. Crossings keep that head clear of the horizontal pipe.
+- These settings are local visuals. They do not change which tiles connect or what items move. Custom drawing code or nonstandard textures may need manual overrides.
+
 ## Routing
 
 Active networks check every 250 milliseconds of unpaused real time by default. Each distinct source gets up to one successful transfer per connected network per check. A chest feeding another chest can move four items per second. Machine processing time still follows the game clock.

@@ -51,7 +51,7 @@ internal static class BothChecks
         {
             var both = PipeArt.Marker(side,Port.Both,0,false)!.Value;
             var pull = PipeArt.Arrow(side,Port.Pull);
-            check($"both fitting distinct on {side}",PipeArt.Sleeve(side,Port.Both) != null
+            check($"both fitting distinct on {side}",PipeArt.Connection(side,Port.Both,ConnectorProfile.Default,Ports.Shut).Tube.Width > 0
                 && Enumerable.Range(0,256).Any(i => sheet[(both.Y+i/16)*PipeArt.Width+both.X+i%16]
                     != sheet[(pull.Y+i/16)*PipeArt.Width+pull.X+i%16]));
         }

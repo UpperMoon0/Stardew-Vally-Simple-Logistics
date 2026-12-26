@@ -32,6 +32,103 @@ public sealed class Checks : Mod
         if (!passed) throw new InvalidOperationException(message);
     }
 
+    // Exercise the actual Harmony draw hook, real textures and depth sorting
+    // on an isolated map. Each 3x3 group has four independent pipe stubs.
+    private static void CheckFittings(string[] ids, char mode, string rules)
+    {
+        var room = new GameLocation();
+        var directions = new[] { -Vector2.UnitY, Vector2.UnitX, Vector2.UnitY, -Vector2.UnitX };
+        var extra = new[] { "(BC)165", "(BC)130", "(BC)232", "(BC)BigChest", "(BC)BigStoneChest",
+            "(BC)216", "(BC)256", "(BC)275", "(BC)248" };
+        var stations = ids.Concat(extra).ToArray();
+        const int columns = 8;
+        var centers = new List<Vector2>();
+        for (int i = 0; i < stations.Length; i++)
+        {
+            var center = new Vector2(i % columns * 3 + 1, i / columns * 3 + 1);
+            centers.Add(center);
+            var id = stations[i];
+            Obj station = id == "(BC)216" ? new Chest("216",center,217,2)
+                : i > ids.Length ? new Chest(true,center,id.Substring(4)) : ItemRegistry.Create<Obj>(id);
+            if (station is Chest lid) lid.resetLidFrame();
+            room.Objects.Add(center, station);
+            for (int side = 0; side < 4; side++)
+            {
+                var stub = ItemRegistry.Create<Obj>("(BC)NsTut.Automation_PushPipe");
+                var sides = "J4444".ToCharArray();
+                sides[1 + side] = id is "(BC)101" or "(BC)156" or "(BC)254" or "(BC)248" ? '0' : mode;
+                stub.modData["NsTut.Automation/Rules"] = rules;
+                stub.modData["NsTut.Automation/ReceiveRules"] = rules;
+                stub.modData["NsTut.Automation/Ports"] = new string(sides);
+                room.Objects.Add(center - directions[side], stub);
+            }
+        }
+        var device = Game1.graphics.GraphicsDevice;
+        var oldTargets = device.GetRenderTargets();
+        var previous = Game1.currentLocation;
+        var viewport = Game1.viewport;
+        using var image = new RenderTarget2D(device, columns * 192, ((stations.Length + columns - 1) / columns) * 192);
+        using var batch = new SpriteBatch(device);
+        var bare = new Color[image.Width * image.Height];
+        try
+        {
+            Game1.currentLocation = room;
+            Game1.viewport = new(0,0,image.Width,image.Height);
+            device.SetRenderTarget(image);
+            device.Clear(Color.Transparent);
+            batch.Begin(SpriteSortMode.FrontToBack, samplerState: SamplerState.PointClamp);
+            foreach (var center in centers)
+                room.Objects[center].draw(batch, (int)center.X, (int)center.Y);
+            batch.End();
+            device.SetRenderTargets(oldTargets);
+            image.GetData(bare);
+            device.SetRenderTarget(image);
+            device.Clear(Color.Transparent);
+            batch.Begin(SpriteSortMode.FrontToBack, samplerState: SamplerState.PointClamp);
+            foreach (var (tile,obj) in room.Objects.Pairs)
+                obj.draw(batch,(int)tile.X,(int)tile.Y);
+            batch.End();
+        }
+        finally
+        {
+            device.SetRenderTargets(oldTargets);
+            Game1.currentLocation = previous;
+            Game1.viewport = viewport;
+        }
+        var pixels = new Color[image.Width * image.Height];
+        image.GetData(pixels);
+        for (int i = 0; i < stations.Length; i++)
+        foreach (var direction in directions)
+        {
+            var edge = centers[i] * 64 + new Vector2(32) - direction * 32;
+            // Verify the rendered chevron survived vanilla object occlusion.
+            bool receiveOnly = stations[i] is "(BC)101" or "(BC)156" or "(BC)254" or "(BC)248";
+            if (!receiveOnly && mode != '0')
+            {
+                int engraved = 0;
+                var across = new Vector2(-direction.Y, direction.X);
+                for (int along = -48; along < 32; along += 4)
+                for (int lateral = -20; lateral < 20; lateral += 4)
+                {
+                    var sample = edge + direction * (along + 2) + across * (lateral + 2);
+                    if (pixels[(int)sample.Y * image.Width + (int)sample.X] == new Color(91,42,39)) engraved++;
+                }
+                Require(engraved >= 4, $"Hidden head {stations[i]} {direction}");
+            }
+            // Follow the pipe until we meet the machine's own silhouette,
+            // measured separately from the composited image.
+            bool contact = false;
+            for (int step = -28; step < 32; step++)
+            {
+                var point = edge + direction * step;
+                int pixel = (int)point.Y * image.Width + (int)point.X;
+                if (bare[pixel].A >= 128) { contact = true; break; }
+                Require(pixels[pixel].A > 0, $"Disconnected fitting {stations[i]} {direction} at {step} mode {mode}");
+            }
+            Require(contact, $"Missing sprite {stations[i]} {direction}");
+        }
+    }
+
     private static void Run()
     {
         var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");
@@ -185,6 +282,9 @@ public sealed class Checks : Mod
         var passive = new HashSet<string>("10 154 DeluxeWormBin 117 246 231 9 105 264 280 127 160 128 MushroomLog".Split(' '));
         var incubators = new HashSet<string> { "101", "254", "156" };
         var catalog = DataLoader.Machines(Game1.content);
+        var renderIds = catalog.Keys.Where(id => id.StartsWith("(BC)")).ToArray();
+        foreach (var mode in new[] { '0', '2', '5' })
+            CheckFittings(renderIds, mode, pipe.modData["NsTut.Automation/Rules"]);
         foreach (var id in catalog.Keys)
         {
             var machine = ItemRegistry.Create<Obj>(id);

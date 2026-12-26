@@ -13,17 +13,33 @@ internal static class MarkerChecks
             removed.South == Port.Closed && removed.Rules.South == default && removed.Rules.West == rule
             && removed.Set(Side.South, Port.Auto).Rules.South == default);
 
-        foreach (var mode in new[] { Port.Pull, Port.Both })
+        var pixels = new Color[512];
+        for (int y = 9; y < 27; y++)
+        for (int x = 3; x < 14; x++) pixels[y * 16 + x] = Color.White;
+        pixels[31 * 16 + 7] = Color.White;
+        pixels[24 * 16] = pixels[25 * 16] = new Color(0,0,0,60);
+        var measured = ConnectorProfile.Measure(pixels);
+        check("ignore shadows and flecks, measure asymmetry and overhang",
+            measured == new ConnectorProfile(-24,12,24,16));
+        check("transparent sprite falls back", ConnectorProfile.Measure(new Color[512]) == ConnectorProfile.Default);
+        check("partial override keeps measured faces and bounds bad values",
+            measured.Apply(new ConnectorOverride { Left = 8, Right = 99, Top = -50 })
+                == new ConnectorProfile(-32,32,24,8));
+
+        foreach (var side in Ports.Sides)
+        foreach (var mode in new[] { Port.Pull, Port.Both, Port.Auto })
+        foreach (int inset in new[] { 0, 4, 12, 24, 32 })
         {
-            Vector2 Offset(Side side, string id, bool tapper = false) =>
-                PipeArt.PullFitting(side, Ports.Shut.Set(side, mode), false, 0f, "(BC)" + id, tapper).Offset;
-            check($"{mode} follows machine recesses",
-                Offset(Side.North, "211").Y == -20 && Offset(Side.North, "114").Y == -12
-                && Offset(Side.North, "20").Y == -12 && Offset(Side.East, "17").X == 8
-                && Offset(Side.West, "17").X == -8 && Offset(Side.North, "17").Y == 0
-                && Offset(Side.East, "105", true).X == 12 && Offset(Side.West, "264", true).X == -8
-                && Offset(Side.North, "264", true).Y == -8 && Offset(Side.North, "105", true).Y == -12);
+            var profile = new ConnectorProfile(inset,inset,inset,inset);
+            var (tube, marker, offset) = PipeArt.Connection(side,mode,profile,Ports.Shut.Set(side,mode));
+            var (dx, dy) = Pipe.Offset(side);
+            var expected = new Vector2(32) + new Vector2(dx,dy) * (32 + inset);
+            var markerTip = offset + new Vector2(marker.Width * 2 * (1 + dx), marker.Height * 2 * (1 + dy));
+            var tubeTip = new Vector2(tube.X + tube.Width * (1 + dx) / 2, tube.Y + tube.Height * (1 + dy) / 2);
+            if (markerTip != expected || tubeTip != expected)
+                throw new Exception($"Disconnected {side} {mode} at {inset}");
         }
+        check("tube and head share one contact for every face and mode", true);
         foreach (var side in Ports.Sides)
         for (int distance = 1; distance <= Network.Reach; distance++)
         {
@@ -32,8 +48,8 @@ internal static class MarkerChecks
             var pot = new Vector2(0, 8);
             var pipe = pot - distance * axis;
             var bank = new Vector2(32, -42);
-            var high = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 750);
-            var low = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 250);
+            var high = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 750, ConnectorProfile.Pot);
+            var low = PipeArt.PotTube(side, pipe, pot, bank, Math.PI * 250, ConnectorProfile.Pot);
             var forward = new Vector2(-MathF.Sin(high.Rotation), MathF.Cos(high.Rotation));
             check($"pot fitting follows shore and bob {side} at {distance}",
                 low.Rim - high.Rim == new Vector2(0,16)
@@ -52,15 +68,16 @@ internal static class MarkerChecks
         }
 
         var sheet = PipeArt.Build();
-        const float depth = 4f / 20000f;
-        foreach (bool chest in new[] { false, true })
+        foreach (var profile in new[] { measured, ConnectorProfile.Flush })
         foreach (bool bridge in new[] { false, true })
         foreach (int mask in Enumerable.Range(0, 8))
         {
             var visible = new Ports((mask & 1) != 0 ? Port.Link : Port.Closed,
                 (mask & 2) != 0 ? Port.Link : Port.Closed, Port.Pull,
                 (mask & 4) != 0 ? Port.Link : Port.Closed, bridge);
-            var (source, offset, z) = PipeArt.PullFitting(Side.South, visible, chest, depth);
+            var (_, source, offset) = PipeArt.Connection(Side.South, Port.Pull, profile, visible);
+            if (!bridge && mask < 2 && offset.Y + 16 != 64 + profile.Top)
+                throw new Exception("Straight pipe missed machine overhang");
             int engraving = 0;
             for (int y = 0; y < source.Height; y++)
             for (int x = 0; x < source.Width; x++)
@@ -70,8 +87,6 @@ internal static class MarkerChecks
                 var top = offset.Y + y * 4;
                 if ((bridge || mask >= 2) && top < 48)
                     throw new Exception("South collar overlaps the other pipe");
-                if (top >= (chest ? 40 : 12) && z <= 128f / 20000f)
-                    throw new Exception("South collar hidden under endpoint");
                 if (ink == new Color(91, 42, 39)) engraving++;
             }
             if (engraving != 4) throw new Exception("Missing Pull chevron");

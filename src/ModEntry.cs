@@ -117,10 +117,12 @@ public sealed class ModEntry : Mod
         var config = helper.ReadConfig<ModConfig>();
         clock = new TransferClock(config.TransferIntervalMs);
         config.TransferIntervalMs = clock.Interval;
+        StationArt.Configure(config, Monitor);
         helper.WriteConfig(config);
         helper.Events.Content.AssetRequested += PipeAssets.Request;
         helper.Events.Content.AssetsInvalidated += (_, e) =>
         {
+            StationArt.Clear();
             if (e.NamesWithoutLocale.Any(name => name.IsEquivalentTo(PipeAssets.Texture)))
                 sheet = null;
         };
@@ -128,6 +130,7 @@ public sealed class ModEntry : Mod
         {
             Layouts.Clear();
             Sites.Value.Clear();
+            StationArt.Clear();
             if (!Context.IsMainPlayer) return;
             Active.Clear();
             clock.Due(0, false);
@@ -426,13 +429,21 @@ public sealed class ModEntry : Mod
         {
             var mode = visible[side];
             var marker = PipeArt.Marker(side, mode, missing, hover);
-            if ((mode is Port.Closed or Port.Link) && marker == null) continue;
+            if (mode == Port.Link) continue;
+            if (mode == Port.Closed)
+            {
+                if (marker.HasValue)
+                    __0.Draw(sheet, position, marker.Value, Color.White * __3, 0f, Vector2.Zero,
+                        4f, SpriteEffects.None, depth + .000004f);
+                continue;
+            }
             if (map.Extensions.TryGetValue((tile,side), out var potTile)
                 && location.Objects.TryGetValue(potTile, out var device) && device is CrabPot pot)
             {
                 var bank = pot.directionOffset.Value;
                 var (start, rim, rotation) = PipeArt.PotTube(side, tile, potTile, bank + pot.shake,
-                    Game1.currentGameTime.TotalGameTime.TotalMilliseconds);
+                    Game1.currentGameTime.TotalGameTime.TotalMilliseconds,
+                    StationArt.Special(pot.QualifiedItemId, ConnectorProfile.Pot));
                 var length = Vector2.Distance(start, rim);
                 __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, start), PipeArt.Straight(Side.South),
                     Color.White * __3, rotation, new Vector2(8, 0), new Vector2(4, length / 16), SpriteEffects.None, depth);
@@ -445,49 +456,29 @@ public sealed class ModEntry : Mod
                 continue;
             }
             var adjacent = Network.Next(tile, side);
-            var target = mode is Port.Pull or Port.Both ? FarmPort.At(location, adjacent) : null;
-            if (PipeArt.Sleeve(side, mode) is { } sleeve)
+            if (FarmPort.At(location, adjacent) is not { } target) continue;
+            var profile = target is Chest && !location.Objects.ContainsKey(adjacent)
+                ? StationArt.Special("KitchenFridge", ConnectorProfile.Flush) : StationArt.For(target);
+            var (tube, source, offset) = PipeArt.Connection(side, mode, profile, visible);
+            if (tube.Width > 0 && tube.Height > 0)
             {
-                float neighborDepth = depth + Pipe.Offset(side).Y * 64 / 20000f;
-                var start = sleeve.Offset;
-                var scale = new Vector2(4);
-                // Reach the recessed slot between the wood chipper's feet.
-                if (side == Side.North && location.Objects.TryGetValue(adjacent, out var machine)
-                    && machine is WoodChipper)
-                {
-                    start.Y = PipeArt.MachineOffset(side, machine.QualifiedItemId, false).Y;
-                    scale.Y = -start.Y / sleeve.Source.Height;
-                }
-                __0.Draw(sheet, position + start, sleeve.Source, Color.White * __3,
-                    0f, Vector2.Zero, scale, SpriteEffects.None, neighborDepth);
+                tube.Offset((int)position.X, (int)position.Y);
+                __0.Draw(sheet, tube, PipeArt.Straight(side), Color.White * __3,
+                    0f, Vector2.Zero, SpriteEffects.None, depth);
             }
             if (!marker.HasValue) continue;
-            var source = marker.Value;
-            var offset = Vector2.Zero;
-            var markerDepth = depth + .000004f;
-            if (mode is Port.Pull or Port.Both)
+            if (mode is Port.Pull or Port.Both && target is FarmPort building
+                && map.Outlets.TryGetValue(building.Anchor, out var outlet) && building.Outlet is { } output)
             {
-                if (target is FarmPort building && map.Outlets.TryGetValue(building.Anchor, out var outlet)
-                    && building.Outlet is { } output)
-                {
-                    // The sleeve enters the building at the selected edge. The
-                    // shared head sits on the actual bin or bucket, facing out.
-                    if (outlet.Pipe != tile || outlet.Side != side) continue;
-                    var lip = output * 64 + new Vector2(0, building.Pond ? 24 : 40);
-                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, lip), PipeArt.Arrow(Side.North, outlet.Mode),
-                        Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
-                    continue;
-                }
-                bool tapper = target?.IsTapper() == true;
-                (source, offset, markerDepth) = PipeArt.PullFitting(side, visible, target is Chest,
-                    depth, target?.QualifiedItemId, tapper);
-                // Use the object's own layer for the overhanging southern face.
-                if (side == Side.South && target != null)
-                    markerDepth = ((adjacent.Y + 1) * 64 + (tapper ? 2 : -24)) / 10000f
-                        + adjacent.X * (tapper ? .000001f : .00001f) + .00002f;
+                if (outlet.Pipe != tile || outlet.Side != side) continue;
+                var lip = output * 64 + new Vector2(0, building.Pond ? 24 : 40);
+                __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, lip), PipeArt.Arrow(Side.North, outlet.Mode),
+                    Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
+                continue;
             }
+            float frontDepth = Math.Max(depth + .000004f, StationArt.Front(adjacent, target is not FarmPort && target.IsTapper()));
             __0.Draw(sheet, position + offset, source, Color.White * __3,
-                0f, Vector2.Zero, 4f, SpriteEffects.None, markerDepth);
+                0f, Vector2.Zero, 4f, SpriteEffects.None, frontDepth);
         }
 
         if (layout.Pulses.TryGetValue(tile, out var pulses))
