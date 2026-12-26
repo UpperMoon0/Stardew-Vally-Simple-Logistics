@@ -87,14 +87,22 @@ public sealed class ModEntry : Mod
         Network.Neighbor(tile, side, pos => FarmPort.At(location, pos),
             pos => Water(location, pos));
 
-    private static Network Scan(GameLocation location) => new(
-        location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, ConnectedSettings(location, pair.Key, pair.Value))),
-        tile => FarmPort.At(location, tile), pos => Water(location, pos))
+    private static Network Scan(GameLocation location)
     {
-        ReportFailure = (tile, error) => log.LogOnce(
-            $"Transfer failed in {location.NameOrUniqueName} from {tile}. Skipping this source for this check. {error}",
-            LogLevel.Error)
-    };
+        var network = new Network(
+            location.Objects.Pairs.Where(pair => IsPipe(pair.Value)).Select(pair => (pair.Key, ConnectedSettings(location, pair.Key, pair.Value))),
+            tile => FarmPort.At(location, tile), pos => Water(location, pos))
+        {
+            ReportFailure = (tile, error) => log.LogOnce(
+                $"Transfer failed in {location.NameOrUniqueName} from {tile}. Skipping this source for this check. {error}",
+                LogLevel.Error)
+        };
+        foreach (var (tile, obj) in location.Objects.Pairs)
+            if (obj is Chest { QualifiedItemId: "(BC)275" } hopper
+                && location.Objects.TryGetValue(tile + Vector2.UnitY, out var machine))
+                network.RegisterHopper(tile, hopper, machine);
+        return network;
+    }
 
     private static Texture2D? sheet;
 
@@ -220,6 +228,8 @@ public sealed class ModEntry : Mod
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(AllowMill)));
         harmony.Patch(AccessTools.DeclaredMethod(typeof(CrabPot), nameof(CrabPot.draw)),
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(RefreshPot)));
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(GameLocation), nameof(GameLocation.draw), new[] { typeof(SpriteBatch) }),
+            postfix: new HarmonyMethod(typeof(ModEntry), nameof(DrawDistant)));
         harmony.Patch(draw,
             prefix: new HarmonyMethod(typeof(ModEntry), nameof(DrawPipe)));
         var menuDraw = AccessTools.Method(typeof(Placed), nameof(Placed.drawInMenu),
@@ -407,6 +417,26 @@ public sealed class ModEntry : Mod
         }
     }
 
+    // Vanilla culls objects by origin tile. Complete only the extended runs
+    // whose origin was skipped, in the same depth-sorted world batch.
+    private static void DrawDistant(GameLocation __instance, SpriteBatch __0)
+    {
+        if (!Context.IsWorldReady || __instance.objects.Length == 0
+            || Game1.eventUp && __instance.currentEvent?.showGroundObjects != true) return;
+        var layout = Layouts.GetOrCreateValue(__instance);
+        var map = layout.Map ??= Context.IsMainPlayer ? Scan(__instance) : ScanView(__instance, layout);
+        var view = Game1.viewport;
+        foreach (var origin in map.ExtendedOrigins)
+        {
+            if (origin.X >= view.X / 64 - 1 && origin.X <= (view.X + view.Width) / 64
+                && origin.Y >= view.Y / 64 - 1 && origin.Y <= (view.Y + view.Height) / 64 + 2) continue;
+            if (origin.X < view.X / 64 - 6 || origin.X > (view.X + view.Width) / 64 + 6
+                || origin.Y < view.Y / 64 - 6 || origin.Y > (view.Y + view.Height) / 64 + 6) continue;
+            if (__instance.Objects.TryGetValue(origin, out var pipe) && IsPipe(pipe))
+                DrawPipe(pipe, __0, (int)origin.X, (int)origin.Y, 1f);
+        }
+    }
+
     // Only replace placed pipes. Vanilla still handles placement previews.
     private static bool DrawPipe(Placed __instance, SpriteBatch __0, int __1, int __2, float __3)
     {
@@ -421,6 +451,12 @@ public sealed class ModEntry : Mod
         var position = Game1.GlobalToLocal(Game1.viewport, tile * 64);
         // Ground layer, above flooring and below characters.
         float depth = (__2 * 64 + 4) / 20000f;
+        // A tall station below can cover even the opposite pipe mouth.
+        // Lift the small markers only, keeping the walkable pipe on the ground.
+        float markerFloor = depth + .000004f;
+        var below = tile + Vector2.UnitY;
+        if (location.Objects.TryGetValue(below, out var cover) && cover.bigCraftable.Value && !IsPipe(cover))
+            markerFloor = Math.Max(markerFloor, StationArt.Front(below, cover.IsTapper()));
         bool hover = Context.IsPlayerFree && Game1.currentCursorTile == tile;
         var shape = PipeArt.Shape(visible);
         __0.Draw(sheet, position, shape, Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
@@ -434,7 +470,7 @@ public sealed class ModEntry : Mod
             {
                 if (marker.HasValue)
                     __0.Draw(sheet, position, marker.Value, Color.White * __3, 0f, Vector2.Zero,
-                        4f, SpriteEffects.None, depth + .000004f);
+                        4f, SpriteEffects.None, markerFloor);
                 continue;
             }
             if (map.Extensions.TryGetValue((tile,side), out var potTile)
@@ -449,7 +485,8 @@ public sealed class ModEntry : Mod
                     Color.White * __3, rotation, new Vector2(8, 0), new Vector2(4, length / 16), SpriteEffects.None, depth);
                 if (marker.HasValue)
                 {
-                    float front = (potTile.Y * 64 + bank.Y + potTile.X % 4) / 10000f + .00001f;
+                    // Vanilla draws the moving water lip in front of the pot.
+                    float front = (potTile.Y * 64 + bank.Y + potTile.X % 4) / 9999f + .00001f;
                     __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, rim), PipeArt.Arrow(Side.South, mode),
                         Color.White * __3, rotation, new Vector2(8, 16), 4f, SpriteEffects.None, front);
                 }
@@ -466,7 +503,7 @@ public sealed class ModEntry : Mod
                 __0.Draw(sheet, tube, PipeArt.Straight(side), Color.White * __3,
                     0f, Vector2.Zero, SpriteEffects.None, depth);
             }
-            if (!marker.HasValue) continue;
+            if (!marker.HasValue || mode == Port.Auto && !Production.CanLoad(target)) continue;
             if (mode is Port.Pull or Port.Both && target is FarmPort building
                 && map.Outlets.TryGetValue(building.Anchor, out var outlet) && building.Outlet is { } output)
             {
@@ -476,7 +513,7 @@ public sealed class ModEntry : Mod
                     Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
                 continue;
             }
-            float frontDepth = Math.Max(depth + .000004f, StationArt.Front(adjacent, target is not FarmPort && target.IsTapper()));
+            float frontDepth = Math.Max(markerFloor, StationArt.Front(adjacent, target is not FarmPort && target.IsTapper()));
             __0.Draw(sheet, position + offset, source, Color.White * __3,
                 0f, Vector2.Zero, 4f, SpriteEffects.None, frontDepth);
         }

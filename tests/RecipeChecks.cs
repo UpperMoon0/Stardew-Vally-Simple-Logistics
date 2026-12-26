@@ -78,6 +78,17 @@ internal static class RecipeChecks
                 Left(high) == 0 && Left(low) == 7 && low.Items.Single().QualifiedItemId == copper);
         }
 
+        var largeA = (Chest)Source(false,copper,999);
+        var largeB = (Chest)Source(false,copper,999);
+        var heavy = new Machine { QualifiedItemId = "(BC)HeavyFurnace", Cost = 25, Fuel = 3, LoadSucceeds = true };
+        var oreOnly = join with { Rules = new Routing().Set(Side.East, new Rule(Items:new[]{copper})) };
+        Line(oreOnly, largeA, largeB, heavy).Run(new(),null);
+        check("no losses when pooled ore exceeds stack capacity", Left(largeA) == 999 && Left(largeB) == 999);
+        largeA.Items.Add(new Item { QualifiedItemId = coal, Stack = 1 });
+        largeB.Items.Add(new Item { QualifiedItemId = coal, Stack = 2 });
+        Line(oreOnly, largeA, largeB, heavy).Run(new(),null);
+        check("split private coal charges both filtered primary owners", Left(largeA) == 975 && Left(largeB) == 998
+            && largeA.Items.Count == 1 && largeB.Items.Count == 1 && heavy.Loaded == copper);
         var preferred = Source(false,wood,4);
         var bulk = Source(false,wood,100);
         var batch = new Machine { QualifiedItemId = "(BC)114", Cost = 10, LoadSucceeds = true };

@@ -3,10 +3,11 @@ using StardewValley.Inventories;
 namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
-    internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Object { Category = (this as Object)?.Category ?? 0, Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
+    internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public int maximumStackSize() => 999; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Object { Category = (this as Object)?.Category ?? 0, Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
     internal class Object : Item
     {
         public static Inventory? autoLoadFrom;
+        public Field<string?> lastOutputRuleId = new();
         public Field<Object?> heldObject = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
         public int Category, MinutesUntilReady, Loads;
@@ -113,7 +114,9 @@ namespace NsTut.Automation
     internal static class NativeStation
     {
         public static bool MenuOpen(StardewValley.Objects.Chest chest) => false;
-        public static StardewValley.Object? Harvest(StardewValley.Object obj) => obj.heldObject.Value;
+        public static StardewValley.Object? Harvest(StardewValley.Object obj) =>
+            obj.lastOutputRuleId.Value == "Recalculate" ? new StardewValley.Object { Stack = 2, QualifiedItemId = "(O)184" } : obj.heldObject.Value;
+        public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item) => machine.Cost;
         public static int Restarts;
         public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;
     }

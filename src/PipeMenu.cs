@@ -357,7 +357,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
             }
             else Label(b,new Rectangle(r.X,r.Y+10,82,34),side.ToString(),active ? Color.White : Brown);
             var strip = new Rectangle(r.X+3,r.Y+52,76,27);
-            bool receive = mode == Port.Auto && neighbors.ContainsKey(side) && !pipeSides.Contains(side);
+            bool receive = mode == Port.Auto && !Harvest(side) && neighbors.ContainsKey(side) && !pipeSides.Contains(side);
             bool extracts = mode is Port.Pull or Port.Both;
             Fill(b,strip, extracts || receive ? Brown : active ? Green : new Color(238,184,116));
             Label(b,strip,Status(side),extracts ? (shape[side] == mode ? Teal : Color.White) : receive ? Gold : active ? Color.White : Brown);
@@ -474,7 +474,7 @@ internal sealed class PipeMenu : IClickableMenu, IKeyboardSubscriber
                 Label(b,Box(357,248,354,44),status,Brown,Game1.dialogueFont);
                 Label(b,Box(357,304,354,36),help,Brown);
                 Label(b,Box(357,350,354,36),Modes == PipeModes ? "Set filters at a chest or machine."
-                    : Modes == EmptyModes ? "Pull and Both can extract items." : "Open this side to set filters.",Brown);
+                    : Modes == EmptyModes ? "Pull and Both can extract items." : status == "Idle" ? "Pull enables output filters." : "Open this side to set filters.",Brown);
             }
         }
         Label(b,Box(36,467,365,52),hint,Brown);

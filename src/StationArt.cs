@@ -27,7 +27,7 @@ internal static class StationArt
 
     internal static ConnectorProfile For(Placed station)
     {
-        if (station is FarmPort building) return Special("Building/" + building.Label, ConnectorProfile.Flush);
+        if (station is FarmPort building) return Special("Building/" + building.Label, new ConnectorProfile(32, 32, 32, 32));
         string id = station.QualifiedItemId;
         int frame = station is Chest ? 0 : station is WoodChipper ? (station.readyForHarvest.Value ? 1 : 0)
             : station.showNextIndex.Value ? 1 : 0;

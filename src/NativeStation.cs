@@ -25,6 +25,14 @@ internal static class NativeStation
         return MachineDataUtility.GetOutputItem(machine, output, input, Game1.player, true, out _) as Placed ?? original;
     }
 
+    internal static int PrimaryCost(Placed machine, Item item)
+    {
+        var data = machine.GetMachineData();
+        return data != null && MachineDataUtility.TryGetMachineOutputRule(machine, data,
+            MachineOutputTrigger.ItemPlacedInMachine, item, Game1.player, machine.Location,
+            out _, out var trigger, out _, out _) ? trigger.RequiredCount : 0;
+    }
+
     internal static void Restart(Placed machine, Placed product)
     {
         if (machine.Location is not { } location || machine.GetMachineData() is not { } data) return;

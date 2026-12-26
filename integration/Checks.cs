@@ -129,6 +129,50 @@ public sealed class Checks : Mod
         }
     }
 
+    private static void CheckOverlappingSprites()
+    {
+        var room = new GameLocation { waterTiles = new WaterTiles(16,40) };
+        room.waterTiles[4,30] = true;
+        room.waterColor.Value = Color.White;
+        Obj Stub(int x,int y)
+        {
+            var stub = ItemRegistry.Create<Obj>("(BC)NsTut.Automation_PushPipe");
+            stub.modData["NsTut.Automation/Ports"] = "J2444";
+            room.Objects.Add(new(x,y),stub);
+            return stub;
+        }
+        room.Objects.Add(new(1,30),ItemRegistry.Create<Obj>("(BC)13"));
+        Stub(1,31);
+        room.Objects.Add(new(1,32),ItemRegistry.Create<Obj>("(BC)117"));
+        room.Objects.Add(new(4,30),new CrabPot());
+        Stub(4,31);
+        var device = Game1.graphics.GraphicsDevice;
+        var old = device.GetRenderTargets();
+        var view = Game1.viewport;
+        using var image = new RenderTarget2D(device,384,256);
+        using var batch = new SpriteBatch(device);
+        try
+        {
+            Game1.viewport = new(0,29*64,384,256);
+            device.SetRenderTarget(image);
+            device.Clear(Color.Transparent);
+            batch.Begin(SpriteSortMode.FrontToBack,samplerState:SamplerState.PointClamp);
+            foreach (var (tile,item) in room.Objects.Pairs) item.draw(batch,(int)tile.X,(int)tile.Y);
+            batch.End();
+        }
+        finally { device.SetRenderTargets(old); Game1.viewport = view; }
+        var pixels = new Color[image.Width*image.Height];
+        image.GetData(pixels);
+        foreach (int x in new[]{1,4})
+        {
+            int count = 0;
+            for (int y = 112; y < 152; y++)
+            for (int col = x*64+12; col < x*64+52; col++)
+                if (pixels[y*image.Width + col] == new Color(91,42,39)) count++;
+            Require(count >= 64, $"Occluded head at {x},31 ({count} engraving pixels)");
+        }
+    }
+
     private static void Run()
     {
         var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");
@@ -221,6 +265,26 @@ public sealed class Checks : Mod
             load.Invoke(null, new object[] { target, supplies, used });
             return used;
         }
+        // Title screens normally allow oversize stacks. Exercise the same
+        // native Stack setter as a running farm, then restore the title mode.
+        var previousMode = Game1.gameMode;
+        try
+        {
+            Game1.gameMode = 3;
+            var heavy = Place(60,"HeavyFurnace");
+            var high = new Chest(true);
+            var low = new Chest(true);
+            high.Items.Add(ItemRegistry.Create("(O)378",999));
+            low.Items.Add(ItemRegistry.Create("(O)378",999));
+            int Smelt() => Feed(heavy, (high,high.Items[0]), (low,low.Items[0])).Count;
+            Require(Smelt() == 0 && high.Items[0].Stack == 999 && low.Items[0].Stack == 999, "Stack limit on rejection");
+            high.Items.Add(ItemRegistry.Create("(O)382",1));
+            low.Items.Add(ItemRegistry.Create("(O)382",2));
+            Require(Smelt() == 2 && high.Items[0].Stack == 975 && low.Items[0].Stack == 998
+                && high.Items.CountItemStacks() == 1 && low.Items.CountItemStacks() == 1, "Heavy furnace split local coal");
+        }
+        finally { Game1.gameMode = previousMode; }
+
         bool Fire() => Feed(smelter, (kiln, kiln.heldObject.Value!), (box, box.Items[0])).Count == 2;
         kiln.readyForHarvest.Value = true;
         kiln.MinutesUntilReady = 0;
@@ -282,6 +346,7 @@ public sealed class Checks : Mod
         var passive = new HashSet<string>("10 154 DeluxeWormBin 117 246 231 9 105 264 280 127 160 128 MushroomLog".Split(' '));
         var incubators = new HashSet<string> { "101", "254", "156" };
         var catalog = DataLoader.Machines(Game1.content);
+        CheckOverlappingSprites();
         var renderIds = catalog.Keys.Where(id => id.StartsWith("(BC)")).ToArray();
         foreach (var mode in new[] { '0', '2', '5' })
             CheckFittings(renderIds, mode, pipe.modData["NsTut.Automation/Rules"]);
@@ -386,6 +451,33 @@ public sealed class Checks : Mod
             nest.readyForHarvest.Value = true;
             Require(!Move(nest,eggs), "Leave hatching to the game");
         }
+        var feedRoom = new GameLocation();
+        var loader = new Chest(true,new Vector2(4,4),"275");
+        var ore = new Chest(true);
+        var smelt = ItemRegistry.Create<Obj>("(BC)13");
+        var supplyPipe = ItemRegistry.Create<Obj>("(BC)" + pipeId);
+        var outputPipe = ItemRegistry.Create<Obj>("(BC)" + pipeId);
+        var bars = new Chest(true);
+        supplyPipe.modData[modes] = outputPipe.modData[modes] = "J4042";
+        feedRoom.Objects.Add(new(2,4),ore);
+        feedRoom.Objects.Add(new(3,4),supplyPipe);
+        feedRoom.Objects.Add(new(4,4),loader);
+        feedRoom.Objects.Add(new(4,5),smelt);
+        feedRoom.Objects.Add(new(5,5),outputPipe);
+        feedRoom.Objects.Add(new(6,5),bars);
+        loader.Items.Add(ItemRegistry.Create("(O)378",10));
+        loader.Items.Add(ItemRegistry.Create("(O)382",1));
+        ore.Items.Add(ItemRegistry.Create("(O)382",1));
+        var loaderMap = entry.GetMethod("Scan",flags)!.Invoke(null,new object[]{feedRoom})!;
+        void LoadTick() => loaderMap.GetType().GetMethod("Run")!.Invoke(loaderMap,
+            new object?[]{Activator.CreateInstance(ModType("Network+Rotation")),null,0L,0});
+        LoadTick();
+        Require(smelt.heldObject.Value?.ItemId == "334" && ore.isEmpty(), "Pipe deposit wakes Hopper");
+        smelt.MinutesUntilReady = 0;
+        smelt.readyForHarvest.Value = true;
+        LoadTick();
+        Require(bars.Items[0].ItemId == "334" && smelt.heldObject.Value?.ItemId == "334"
+            && loader.isEmpty() && !smelt.readyForHarvest.Value, "Pipe harvest wakes Hopper");
         var pot = new CrabPot();
         room.Objects.Add(new Vector2(12,1), pot);
         var baitBox = new Chest(true);

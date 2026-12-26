@@ -55,6 +55,47 @@ internal static class StationChecks
             t => t == -Vector2.UnitY ? a : t == -Vector2.UnitX ? b : t == Vector2.UnitY ? sink : null);
         shared.Run(new(),null);
         check("two Junimo lids get one transfer turn", sink.Stored == 1 && a.Items[0].Stack == 2);
+        var other = Box("256");
+        other.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)185" });
+        var routes = line.Set(Side.West, Port.Pull).Set(Side.South, Port.Auto) with {
+            Rules = new Routing().Set(Side.North, new Rule(Items:new[]{"(O)184"}))
+                .Set(Side.West, new Rule(Items:new[]{"(O)185"})) };
+        var separate = Box();
+        new Network(new[] { (Vector2.Zero,routes) }, t => t == -Vector2.UnitY ? a
+            : t == -Vector2.UnitX ? other : t == Vector2.UnitY ? separate : null).Run(new(),null);
+        check("distinct global inventories stay separate", separate.Stored == 2 && other.Items.Count == 0);
+        a.Items[0].Stack = 2;
+        var left = Box("256");
+        left.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)184" });
+        left.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)185" });
+        var right = Box("256");
+        right.Items = left.Items;
+        var filtered = new Network(new[] { (Vector2.Zero, routes) }, t => t == -Vector2.UnitY ? left
+            : t == -Vector2.UnitX ? right : t == Vector2.UnitY ? separate : null);
+        var paths = new List<Side>();
+        for (int i = 0; i < 2; i++) filtered.Run(new(), hops => paths.Add(hops[0].Flow.Pull));
+        check("shared inventory pulse follows the filtered lid", paths.SequenceEqual(new[] {Side.North, Side.West}));
+
+        var hopper = Box("275");
+        var furnace = Device("13");
+        furnace.LoadSucceeds = true;
+        var stock = Box();
+        stock.Items.Add(new Machine { QualifiedItemId = "(O)378", Stack = 1 });
+        hopper.Items.Add(new Machine { QualifiedItemId = "(O)378", Stack = 1 });
+        var bank = new Dictionary<Vector2,Machine> { [-Vector2.UnitY] = stock, [Vector2.UnitY] = hopper,
+            [2 * Vector2.UnitY] = furnace };
+        var feed = new Network(new[] { (Vector2.Zero, line.Set(Side.South,Port.Auto)) }, t => bank.GetValueOrDefault(t));
+        feed.RegisterHopper(Vector2.UnitY, hopper, furnace);
+        feed.PendingMachine = tile => tile.Y == 2;
+        feed.Run(new(),null);
+        check("hopper waits for co-op guard", feed.Automates(2*Vector2.UnitY,false) && furnace.Loads == 0);
+        feed.PendingMachine = null;
+        hopper.Locked = true;
+        feed.Run(new(),null);
+        check("hopper waits for chest lock", furnace.Loads == 0);
+        hopper.Locked = false;
+        feed.Run(new(),null);
+        check("hopper resumes after lock", furnace.Loads == 1);
         var mini = Box("248");
         var allow = new Rule(0,false,new[]{"(O)184"});
         check("mini bin refuses default, block and nonmatching filters", !Production.TryMove(a,mini)
@@ -65,6 +106,14 @@ internal static class StationChecks
         mini.Locked = false;
         check("allowed mini shipment is one way", Production.TryMove(a,mini,default,allow)
             && mini.Stored == 1 && a.Items[0].Stack == 1 && !Production.CanPull(mini));
+        var repeat = Device("10");
+        repeat.lastOutputRuleId.Value = "Recalculate";
+        repeat.heldObject.Value = new Machine { QualifiedItemId = "(O)184", Stack = 2 };
+        repeat.readyForHarvest.Value = true;
+        check("partial recalculated harvest is fixed after first delivery",
+            Production.TryMove(repeat,mini,default,allow) && repeat.heldObject.Value?.Stack == 1
+            && Production.TryMove(repeat,mini,default,allow) && !Production.TryMove(repeat,mini,default,allow)
+            && mini.Stored == 3);
         foreach (var id in new[]{"265","Anvil"})
             check(id + " requires explicit allow", !Production.Enabled(Device(id),default)
                 && !Production.Enabled(Device(id),allow with { Exclude = true }) && Production.Enabled(Device(id),allow));

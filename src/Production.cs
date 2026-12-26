@@ -208,8 +208,8 @@ internal static class Production
         private readonly Dictionary<string, List<Item>> stacks = new();
         private readonly HashSet<Item> seen = new(ReferenceEqualityComparer.Instance);
 
-        private Item? privatePrimary;
-        private int primaryCount;
+        private readonly Dictionary<Item,int> staged = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Item,Item> privateFuel = new(ReferenceEqualityComparer.Instance);
 
         public void Add(Supply supply)
         {
@@ -217,15 +217,18 @@ internal static class Production
             if (!seen.Add(item)) return;
             if (!stacks.TryGetValue(item.QualifiedItemId, out var candidates))
                 stacks[item.QualifiedItemId] = candidates = new();
-            var copy = candidates.Find(c => c.canStackWith(item) && c.Stack <= int.MaxValue - item.Stack);
+            var copy = candidates.Find(c => c.canStackWith(item));
             if (copy == null)
             {
                 copy = item.getOne();
-                copy.Stack = item.Stack;
+                copy.Stack = Math.Min(item.Stack, copy.maximumStackSize());
                 Items.Add(copy);
                 candidates.Add(copy);
             }
-            else copy.Stack += item.Stack;
+            else copy.Stack += Math.Min(item.Stack, Math.Max(0, copy.maximumStackSize() - copy.Stack));
+            // Only the delta of the actual staged stack can be consumed. The
+            // original sources may greatly exceed one native stack.
+            staged[copy] = copy.Stack;
             parts.Add((supply, copy, item.Stack));
         }
 
@@ -236,61 +239,81 @@ internal static class Production
         {
             var costs = target.GetMachineData()?.AdditionalConsumedItems;
             if (costs == null || costs.Count == 0) return null;
+            Batch? local = null;
+            var visited = new HashSet<Chest>(ReferenceEqualityComparer.Instance);
+            int? budget = null;
             foreach (var part in parts)
             {
-                if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest) continue;
-                Batch? local = null;
+                if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest
+                    || !visited.Add(chest)) continue;
+                bool reserved = false;
                 foreach (var item in chest.GetItemsForPlayer())
                 {
-                    if (item is not { Stack: > 0 } || item.QualifiedItemId == primary.QualifiedItemId) continue;
-                    foreach (var cost in costs)
+                    if (item is not { Stack: > 0 } || item.QualifiedItemId == primary.QualifiedItemId
+                        || !costs.Any(c => c.ItemId == item.QualifiedItemId || c.ItemId == item.ItemId)) continue;
+                    bool filtered = !seen.Contains(item);
+                    if (filtered && !reserved)
                     {
-                        if (cost.ItemId != item.QualifiedItemId && cost.ItemId != item.ItemId) continue;
-                        if (local == null)
-                        {
-                            local = new Batch();
-                            // Keep primary stock in source order even when a
-                            // lower-priority supplier has the fuel.
-                            foreach (var candidate in parts)
-                                if (ReferenceEquals(candidate.Copy, primary)) local.Add(candidate.Supply);
-                            local.primaryCount = local.Items[0].Stack;
-                        }
-                        if (!seen.Contains(item))
-                            local.privatePrimary = part.Supply.Item;
-                        var route = part.Supply.Route;
-                        // An explicitly routed auxiliary uses its own arm.
-                        foreach (var allowed in supplies)
-                            if (ReferenceEquals(allowed.Item, item)) { route = allowed.Route; break; }
-                        local.Add(new(chest, item, route));
-                        break;
+                        budget ??= NativeStation.PrimaryCost(target, primary);
+                        if (budget <= 0) continue;
+                        budget--;
+                        reserved = true;
                     }
+                    if (local == null)
+                    {
+                        local = new Batch();
+                        foreach (var candidate in parts)
+                            if (ReferenceEquals(candidate.Copy, primary)) local.Add(candidate.Supply);
+                    }
+                    if (filtered) local.privateFuel[item] = part.Supply.Item;
+                    int route = part.Supply.Route;
+                    foreach (var allowed in supplies)
+                        if (ReferenceEquals(allowed.Item, item)) { route = allowed.Route; break; }
+                    local.Add(new(chest, item, route));
                 }
-                if (local == null) continue;
-                foreach (var supply in supplies) local.Add(supply);
-                return local;
             }
-            return null;
+            if (local == null) return null;
+            foreach (var supply in supplies) local.Add(supply);
+            return local;
         }
 
         public void Commit(Dictionary<int,string> used)
         {
-            // A loader can clear slots, compact them or throw after consuming
-            // ingredients. Attribute leftovers to the last contributors first.
-            var remaining = new Dictionary<Item,int>(ReferenceEqualityComparer.Instance);
             foreach (var item in Items)
-                if (item != null) remaining[item] = item.Stack;
-            // Private (filtered) fuel is available only with a contribution
-            // from its own chest. Reserve one unit, respecting higher ranks
-            // for every other unit, and never charge a rejected primary.
-            bool reserve = privatePrimary != null && remaining.GetValueOrDefault(parts[0].Copy) < primaryCount;
+                if (item != null && staged.TryGetValue(item, out int count))
+                    staged[item] = Math.Max(0, count - item.Stack);
+
+            // Fuel is staged after the primary. Debit each consumed private
+            // fuel's owner at least one primary, then honor source priority.
+            var reserve = new HashSet<Item>(ReferenceEqualityComparer.Instance);
+            var debit = new int[parts.Count];
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var (supply, copy, count) = parts[i];
+                if (privateFuel.Count > 0 && ReferenceEquals(copy, parts[0].Copy)) continue;
+                debit[i] = Math.Min(staged[copy], count);
+                staged[copy] -= debit[i];
+                if (debit[i] > 0 && privateFuel.TryGetValue(supply.Item, out var owner)) reserve.Add(owner);
+            }
+            if (privateFuel.Count > 0)
+            {
+                var primary = parts[0].Copy;
+                int amount = staged[primary];
+                for (int i = 0; i < parts.Count && amount > 0; i++)
+                    if (reserve.Contains(parts[i].Supply.Item)) { debit[i]++; amount--; }
+                for (int i = 0; i < parts.Count && amount > 0; i++)
+                {
+                    if (!ReferenceEquals(parts[i].Copy, primary)) continue;
+                    int take = Math.Min(amount, parts[i].Before - debit[i]);
+                    debit[i] += take;
+                    amount -= take;
+                }
+            }
             Exception? failure = null;
             for (int i = parts.Count - 1; i >= 0; i--)
             {
-                var (supply, copy, count) = parts[i];
-                int available = remaining.GetValueOrDefault(copy);
-                int limit = reserve && ReferenceEquals(privatePrimary, supply.Item) ? count - 1 : count;
-                int left = Math.Min(limit, available);
-                remaining[copy] = available - left;
+                var (supply, _, count) = parts[i];
+                int left = count - debit[i];
                 if (left == count) continue;
                 used[supply.Route] = supply.Item.QualifiedItemId;
                 if (left > 0) supply.Item.Stack = left;
@@ -360,6 +383,10 @@ internal static class Production
             if (remainder == null) port.Collected();
             return moved > 0;
         }
+        // A fresh collection projection must not be generated again from
+        // the original recipe after part of its output has already left.
+        if (remainder != null && !ReferenceEquals(source.heldObject.Value, product))
+            source.lastOutputRuleId.Value = null;
         source.heldObject.Value = remainder;
         if (remainder is null)
         {
