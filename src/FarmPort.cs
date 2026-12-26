@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using StardewValley;
 using StardewValley.Buildings;
 using StardewValley.Objects;
+using StardewValley.Locations;
 using StardewValley.TerrainFeatures;
 using Placed = StardewValley.Object;
 
@@ -27,6 +28,24 @@ internal sealed class FarmPort : Placed
     internal static Placed? At(GameLocation location, Vector2 tile)
     {
         if (location.Objects.TryGetValue(tile, out var item)) return item;
+        // The kitchen refrigerator is a map tile, not a placed object.
+        if (tile != Vector2.Zero)
+        {
+            // Position is normally cached when the player enters. A host can
+            // scan an unvisited home first during save-load repair.
+            if (location is FarmHouse house)
+            {
+                if (house.fridgePosition == Point.Zero && house.upgradeLevel > 0 && house.map?.GetLayer("Buildings") != null)
+                    house.fridgePosition = house.GetFridgePositionFromMap() ?? Point.Zero;
+                if (tile == house.fridgePosition.ToVector2()) return house.fridge.Value;
+            }
+            if (location is IslandFarmHouse island)
+            {
+                if (island.fridgePosition == Point.Zero && island.map?.GetLayer("Buildings") != null)
+                    island.fridgePosition = island.GetFridgePositionFromMap() ?? Point.Zero;
+                if (tile == island.fridgePosition.ToVector2()) return island.fridge.Value;
+            }
+        }
         if (location.getBuildingAt(tile) is not { } b || !Supported(b) || !b.occupiesTile(tile)
             || b.isUnderConstruction()) return null;
         if (Ports.TryGetValue(b, out var cached) && cached.location == location) return cached;
@@ -44,6 +63,18 @@ internal sealed class FarmPort : Placed
     }
 
     internal Chest? Output => MillChest(false);
+
+    // Use the same tile as the vanilla collection indicator, even when empty.
+    internal Vector2? Outlet
+    {
+        get
+        {
+            if (building is FishPond pond) return pond.GetItemBucketTile();
+            if (Output is { } chest && building.GetBuildingChestData(chest.Name)?.DisplayTile is { X: >= 0, Y: >= 0 } tile)
+                return Anchor + tile;
+            return null;
+        }
+    }
     // Vanilla mill collection can open a grab menu without locking the chest.
     internal bool MenuOpen => Game1.activeClickableMenu is StardewValley.Menus.ItemGrabMenu menu
         && Output is { } output && ReferenceEquals(menu.ItemsToGrabMenu?.actualInventory, output.Items);

@@ -16,7 +16,7 @@ Select **Both** to load and collect through the same pipe. Switch between **Pull
 
 - **Mill your crops.** Connect a pipe to any edge of a completed mill. Set the mill and chest to Both to send eligible crops and collect finished goods after overnight processing.
 - **Collect pond and tree products.** Choose Pull beside a fish pond, tapper or heavy tapper. Stock fish and complete pond requests by hand.
-- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
+- **Ship selected goods.** Connect to a farm shipping bin or Mini-Shipping Bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
 - **Work from the bank.** Point a land pipe straight at a crab pot up to three tiles away. Leave the gap clear. Set the pot and bait chest to Both to supply bait and bring the catch back.
 - **Use one chest.** Place a pipe between your chest and furnace. Choose Both at each end to send ore and coal and return finished bars.
 
@@ -25,6 +25,14 @@ Select **Both** to load and collect through the same pipe. Switch between **Pull
 - **Sort a mining haul.** Give each receiving chest a filter for copper, iron or gold ore. Use priority to fill a preferred chest first.
 - **Make charcoal.** Feed hardwood to a wood chipper and send its wood to a charcoal kiln. Keep enough wood available for a full batch.
 - **Cross paths.** Use a bridge to keep two routes separate at a crossing. Close unwanted side connections between parallel lines.
+
+## More stations
+
+Set either Worm Bin to **Pull** and crab pots to **Both**. Block Bait and Deluxe Bait on the catch chest to reserve them for the pots. The bin starts another batch when the last bait leaves.
+
+Collect from Auto-Grabbers and passive producers with Pull. Use Receive to supply incubators. Pipes also connect to Hoppers, shared Junimo Chests, kitchen refrigerators and Mini-Fridges.
+
+Anvils and Deconstructors require a Receive **Allow** list. Send reforged trinkets to a separate chest to avoid spending more bars on the same item.
 
 ## Filters and connections
 

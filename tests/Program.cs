@@ -63,7 +63,7 @@ Check("collection does not reload", furnace.Reset && furnace.heldObject.Value is
     && !furnace.readyForHarvest.Value && input.Stored == 3 && furnace.Loads == 1 && MachineDataUtility.Count == 3);
 furnace.QualifiedItemId = "(BC)10";
 Transfer(east, Neighbor);
-Check("unsupported machine", furnace.Loads == 1);
+Check("bee house rejects loading", furnace.Loads == 1);
 input.Items.Clear();
 var output = new Chest { QualifiedItemId = "(BC)232" };
 input.Items.Add(new Item { Stack = 2 });
@@ -266,11 +266,10 @@ Check("pull arrows persist, missing inputs flagged, receive only on hover", true
 foreach (var side in Ports.Sides)
 {
     var (dx,dy) = Pipe.Offset(side);
-    var sleeve = PipeArt.Sleeve(side,Port.Auto)!.Value;
-    var area = new Rectangle((int)sleeve.Offset.X,(int)sleeve.Offset.Y,sleeve.Source.Width*4,sleeve.Source.Height*4);
-    var sourceRect = sleeve.Source;
-    Check($"continuous endpoint sleeve {side}", PipeArt.Sleeve(side,Port.Pull) == PipeArt.Sleeve(side,Port.Auto)
-        && PipeArt.Sleeve(side,Port.Closed) == null && PipeArt.Sleeve(side,Port.Link) == null
+    var profile = new ConnectorProfile(16,16,16,16);
+    var area = PipeArt.Connection(side,Port.Auto,profile,Ports.Shut).Tube;
+    var sourceRect = PipeArt.Straight(side);
+    Check($"continuous endpoint sleeve {side}", PipeArt.Connection(side,Port.Pull,profile,Ports.Shut).Tube == area
         && area.Contains(32+dx*33,32+dy*33)
         && area.Contains(32+dx*47,32+dy*47) && !area.Intersects(new Rectangle(0,0,64,64))
         && sheet[sourceRect.Center.Y*PipeArt.Width+sourceRect.Center.X].A == 255);
@@ -364,3 +363,4 @@ EndpointChecks.Run(Check);
 MarkerChecks.Run(Check);
 RecipeChecks.Run(Check);
 BothChecks.Run(Check);
+StationChecks.Run(Check);

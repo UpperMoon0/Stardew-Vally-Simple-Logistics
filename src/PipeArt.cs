@@ -79,16 +79,19 @@ internal static class PipeArt
         return sheet;
     }
 
-    // World pixels. The north sleeve runs under the base of the sprite,
-    // while a chest to the south overhangs the pipe by six sprite rows.
-    public static Vector2 PullOffset(Side side, bool chest) => side switch
+    // Match CrabPot.draw, including its per-column phase. Interpolate the
+    // bank offset across the whole exposed pipe so corners stay connected.
+    internal static (Vector2 Start, Vector2 Rim, float Rotation) PotTube(
+        Side side, Vector2 pipe, Vector2 pot, Vector2 bank, double milliseconds, ConnectorProfile profile)
     {
-        Side.North => new(0, -12),
-        Side.West => new(-4, 0),
-        Side.East => new(4, 0),
-        Side.South when chest => new(0, -24),
-        _ => Vector2.Zero
-    };
+        var axis = Direction(side);
+        var start = pipe * 64 + new Vector2(32) + axis * 16;
+        int bob = (int)(Math.Sin(milliseconds / 500 + pot.X * 64) * 8 + 8);
+        var center = pot * 64 + new Vector2(32, 32 + bob) + bank;
+        var rim = center - axis * (32 - Math.Max(0, profile.Reach(side)));
+        var delta = rim - start;
+        return (start, rim, MathF.Atan2(-delta.X, delta.Y));
+    }
 
     // Spare atlas cell following the twelve directional markers.
     private static readonly Rectangle Fitting = new(13 * 16, 64, 8, 4);
@@ -102,21 +105,22 @@ internal static class PipeArt
         ".######."
     };
 
-    // A tall machine south of a pipe hides its end. A chest also hides the
-    // only free section below a bend or crossing. Use a small brass fitting
-    // on the overhanging sprite in those cases, clear of the horizontal run.
-    public static (Rectangle Source, Vector2 Offset, float Depth) PullFitting(
-        Side side, Ports visible, bool chest, float depth)
+    // A single point controls both the tube and its marker. A compact
+    // southern fitting clears the horizontal lane even on bridges and tees.
+    internal static (Rectangle Tube, Rectangle Marker, Vector2 Offset) Connection(
+        Side side, Port mode, ConnectorProfile profile, Ports visible)
     {
-        var source = Arrow(side, visible[side] == Port.Both ? Port.Both : Port.Pull);
-        if (side == Side.South && (!chest || visible.Bridge
-            || visible.East != Port.Closed || visible.West != Port.Closed))
-        {
-            // Four rows at the very end of the pipe, including the upward
-            // chevron. Render immediately above the adjacent object's base.
-            return (visible[side] == Port.Both ? DualFitting : Fitting, new Vector2(16, 48), depth + 128f / 20000f);
-        }
-        return (source, PullOffset(side, chest), depth + .000004f);
+        var (dx, dy) = Pipe.Offset(side);
+        int reach = profile.Reach(side);
+        if (side == Side.South && (visible.Bridge || visible.West != Port.Closed || visible.East != Port.Closed))
+            reach = Math.Max(0, reach);
+        int length = Math.Max(0, reach);
+        var tube = new Rectangle(dx < 0 ? -length : dx * 64, dy < 0 ? -length : dy * 64,
+            dx == 0 ? 64 : length, dy == 0 ? 64 : length);
+        var offset = new Vector2(dx * reach, dy * reach);
+        if (side == Side.South && mode is Port.Pull or Port.Both)
+            return (tube, mode == Port.Both ? DualFitting : Fitting, offset + new Vector2(16, 48));
+        return (tube, Arrow(side, mode), offset);
     }
 
     public static Rectangle? Marker(Side side, Port mode, int missing, bool hover)
@@ -140,18 +144,6 @@ internal static class PipeArt
         foreach (var side in Ports.Sides)
             if (visible[side] != Port.Closed) mask |= Ports.Bit(side);
         return Joint(mask, visible.Bridge);
-    }
-
-    // Continue the tube beneath an inset chest or machine sprite. Only the
-    // endpoint tile gets this short sleeve, never a closed or pipe-to-pipe edge.
-    public static (Rectangle Source, Vector2 Offset)? Sleeve(Side side, Port mode)
-    {
-        if (mode is not (Port.Pull or Port.Auto or Port.Both)) return null;
-        var (dx,dy) = Pipe.Offset(side);
-        var strip = Joint(dx == 0 ? 5 : 10, false);
-        if (dx == 0) strip.Height = 4;
-        else strip.Width = 4;
-        return (strip, new Vector2(dx < 0 ? -16 : dx * 64, dy < 0 ? -16 : dy * 64));
     }
 
     private static float Rise(float x) => x < 4 ? 2 : x < 5 ? 1 : 0;

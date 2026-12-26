@@ -30,6 +30,8 @@ Craft each **Transfer Pipe** with one copper bar and five wood. Place pipes on a
 | Neighbor | Available modes | Default behavior |
 | --- | --- | --- |
 | Chest or machine | Receive, Pull, Both, Closed | Receive items. Pull extracts items or finished products. Both does both jobs through one side. |
+| Passive producer or Auto-Grabber | Idle, Pull, Closed | Choose Pull to start collecting. |
+| Incubator or shipping bin | Receive, Closed | Shipping requires an Allow list. |
 | Another pipe | Auto, Connected, Closed | Auto follows the layout. Select Connected to join parallel lines deliberately. |
 | Empty tile | Auto-connect, Closed | Connect when a pipe, supported chest or machine is placed there. |
 
@@ -93,19 +95,41 @@ For two Both chests, give items a clear direction. A transfer is skipped if the 
 
 ## Crab pots
 
-Place a pipe on land in the same row or column as a crab pot. The pipe reaches the first pot up to three tiles away, spanning one empty bank tile and then water. A placed object in the gap stops the connection. The extension is drawn automatically and cannot be picked up separately.
+Place a pipe on land in the same row or column as a crab pot. The pipe reaches the first pot up to three tiles away, spanning one empty bank tile and then water. A placed object in the gap stops the connection. The extension follows the floating pot and cannot be picked up separately.
 
-Set the pot side and a connected bait chest to **Both**. Put bait in the chest. The pipe delivers one bait, waits for a catch, then collects it and rebaits the pot. If storage is full, the catch stays in the pot. The pot keeps its owner and respects Luremaster. Automated collection gives the stored catch without manual fishing XP, catch records or the manual double-catch bonus.
+For automatic bait, set a **Worm Bin** or **Deluxe Worm Bin** to **Pull**, each crab pot to **Both**, and the catch chest to **Receive**. Block Bait and Deluxe Bait on the chest so it leaves bait for the pots. Both bins start another production cycle when their last bait is taken.
+
+For a chest supplying bait, set the pot side and a connected bait chest to **Both**. Put bait in the chest. The pipe delivers one bait, waits for a catch, then collects it and rebaits the pot. If storage is full, the catch stays in the pot. The pot keeps its owner and respects Luremaster. Automated collection gives the stored catch without manual fishing XP, catch records or the manual double-catch bonus.
 
 ## Farm buildings and tappers
 
-Place a pipe directly beside the building footprint or tapped tree trunk. Multiple connections to a building share one inventory. Moving a building disconnects the old pipe sides.
+Place a pipe directly beside the building footprint or tapped tree trunk. Multiple connections to a building share one inventory. The pipe enters at the chosen edge. A single brass head marks the mill output box or fish pond bucket. A double chevron appears if any mill connection uses Both. Moving a building disconnects the old pipe sides.
 
 - **Mill your crops.** Connect a pipe to any edge of a completed mill. Set the mill and chest to Both to send eligible crops and collect finished goods after overnight processing.
 - **Collect pond and tree products.** Choose Pull beside a fish pond, tapper or heavy tapper. Stock fish and complete pond requests by hand.
-- **Ship selected goods.** Connect to a farm shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
+- **Ship selected goods.** Connect to a farm shipping bin or mini-shipping bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
 
-Ponds and tappers start on **Idle**. Pull collects the pond bucket without manual fishing XP and lets a tapped tree start its next cycle after collection. If storage fills up, the remaining product stays in place. Mini-shipping bins are unsupported.
+Ponds and tappers start on **Idle**. Pull collects the pond bucket without manual fishing XP and lets a tapped tree start its next cycle after collection. If storage fills up, the remaining product stays in place. Mini-shipping bins use their own storage capacity and the host’s inventory partition.
+
+## Adjusting connector alignment
+
+Pipes measure the visible edges of standard 16×32 station sprites automatically. The tube and the head use the same contact point for Receive, Pull and Both. You normally need no settings for a new machine.
+
+For custom artwork, edit `ConnectorOverrides` in `Mods/NsTut.Automation/config.json` and restart the game. For example, to adjust only the left and bottom faces of the Worm Bin, keep your other settings and add this entry.
+
+```json
+{
+  "TransferIntervalMs": 250,
+  "ConnectorOverrides": {
+    "(BC)154": { "Left": 12, "Bottom": 16 }
+  }
+}
+```
+
+- Use the qualified item ID, such as `(BC)DeluxeWormBin` or `(BC)Author.Mod_Machine`. The built-in refrigerators share `KitchenFridge`. For the moving crab pot use `(O)710`. Building sleeve keys include `Building/Mill` and `Building/Fish Pond`. Their shared output markers follow the game’s box and bucket locations.
+- Name the face of the **machine**. A pipe to its left uses `Left`. A pipe below it uses `Bottom`. Omit any face to keep the automatic value.
+- Each value is the distance into the 64-pixel tile from that edge. Zero touches the tile boundary. Try steps of 4 world pixels, equal to one sprite pixel. Values are limited to 0–32. For tall sprites, `Top` also accepts −32 to 0 so the head can sit above the tile. Crossings keep that head clear of the horizontal pipe.
+- These settings are local visuals. They do not change which tiles connect or what items move. Custom drawing code or nonstandard textures may need manual overrides.
 
 ## Routing
 
@@ -124,7 +148,14 @@ Within a priority tier, only the destination that accepted a delivery moves to t
 - Machine to machine passes a finished stack directly to an idle machine that accepts it. Only the amount required by the recipe is consumed. A rejected recipe leaves the output untouched. If the stack is insufficient, other connected sources can supply the rest. Use a buffer chest to accumulate successive batches from one machine.
 - Two wood chippers can supply a charcoal kiln when their finished stacks add up to ten wood or more. A cheese press or keg can feed a compatible cask in a valid aging location.
 
-Use regular or big wood and stone chests. Supported machines are kegs, preserves jars, mayonnaise machines, cheese presses, looms, oil makers, furnaces, wood chippers, charcoal kilns, recycling machines, casks, crab pots, tappers and heavy tappers. The farm buildings above have their own connection rules. Use filters to separate raw ingredients and finished goods. Avoid overlapping automation mods.
+## Stations and storage
+
+- **Storage** includes regular and big wood and stone chests, Junimo Chests, Hoppers, Mini-Fridges and kitchen refrigerators on both farms. Junimo Chests share an inventory and a transfer turn on the same network. A Hopper still performs its own vanilla loading.
+- **Pull only** includes both Worm Bins, Bee Houses, Mushroom Logs and Boxes, Coffee Makers, Soda Machines, Solar Panels, Lightning Rods, both Tappers, the three daily gift statues and Auto-Grabbers.
+- **Receive only** includes regular, Ostrich and Slime Incubators. The game handles egg compatibility and hatching.
+- **Load and collect** includes Furnaces, Heavy Furnaces, Charcoal Kilns, Wood Chippers, Recycling Machines, Kegs, Casks, Preserves Jars, Mayonnaise Machines, Cheese Presses, Looms, Oil Makers, Fish Smokers, Bait Makers, Dehydrators, Bone Mills, Seed Makers, Slime Egg-Presses, Geode Crushers and Crystalariums. A seeded Crystalarium keeps repeating its gem.
+- **Anvil and Deconstructor** require an explicit Receive Allow list. Choose the input trinket or crafted item. Keep the Anvil’s output separate from its supply or it can reforge the same trinket repeatedly and consume more Iridium Bars.
+- Simple Logistics reads the game’s machine definitions. Machines with custom interactions may need separate integration. Avoid overlapping automation mods.
 
 The mod uses SMAPI's bundled Harmony for placed pipes. The sprite sheet is generated from tube profiles and connection masks in `src/PipeArt.cs`.
 

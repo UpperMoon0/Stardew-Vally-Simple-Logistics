@@ -22,9 +22,9 @@ internal static class EndpointChecks
                 && original.Set(side, Port.Auto).Unplug(side) == unplugged
                 && original.Set(side, Port.Closed).Unplug(side)[side] == Port.Closed);
         }
-        check("pull collars align with sprite bases", PipeArt.PullOffset(Side.North, false).Y == -12
-            && PipeArt.PullOffset(Side.West, true).X == -4 && PipeArt.PullOffset(Side.East, true).X == 4
-            && PipeArt.PullOffset(Side.South, true).Y == -24);
+        var profile = new ConnectorProfile(-24,4,12,8);
+        check("pipe faces the opposite side of its neighbor", profile.Reach(Side.North) == 12
+            && profile.Reach(Side.West) == 4 && profile.Reach(Side.East) == 8 && profile.Reach(Side.South) == -24);
 
         var chest = new Chest { QualifiedItemId = "(BC)130" };
         var ore = new Item { QualifiedItemId = "(O)378", Stack = 6 };

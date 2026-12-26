@@ -82,12 +82,15 @@ internal sealed class Network
     private readonly List<Group> active = new();
     private readonly List<Group> groups = new();
     private readonly Dictionary<Vector2, List<Group>> watchers = new();
-    private readonly Dictionary<(Vector2 From, Vector2 To, Lane Entry, Lane Exit), List<Hop>> paths = new();
+    private readonly Dictionary<(Vector2 From, Vector2 To, Lane Entry, Lane Exit, Side FromSide, Side ToSide), List<Hop>> paths = new();
     private int cachedHops;
     private readonly Func<Vector2, Placed?> lookup;
     private readonly Dictionary<Lane, Node> nodes = new();
     internal readonly Dictionary<Vector2, int> MissingPulls = new();
     internal readonly Dictionary<Vector2, Ports> Visible = new();
+    private readonly HashSet<Vector2> fedHoppers = new();
+    private readonly Dictionary<Vector2,(Chest Hopper, Placed Machine)> hopperPairs = new();
+    private readonly HashSet<Vector2> hopperWake = new();
     private readonly HashSet<Vector2> loading = new(), collecting = new();
 
     internal Func<Vector2, bool>? PendingMachine { get; set; }
@@ -104,7 +107,47 @@ internal sealed class Network
     private static Lane Channel(Vector2 tile, Ports ports, Side side) =>
         new(tile, ports.Bridge && (side == Side.North || side == Side.South));
 
+    // A building can have many perimeter connections but only one output.
+    internal readonly Dictionary<Vector2, (Vector2 Pipe, Side Side, Port Mode)> Outlets = new();
+
+    // A pipe can refill the Hopper or empty the machine underneath it.
+    // Register both ends for the same co-op load guard as a direct pipe.
+    internal void RegisterHopper(Vector2 tile, Chest hopper, Placed machine)
+    {
+        var below = tile + Vector2.UnitY;
+        if ((!fedHoppers.Contains(tile) && !collecting.Contains(below))
+            || machine is Chest or FarmPort or CrabPot || !Production.Enabled(machine, default)) return;
+        hopperPairs[below] = (hopper, machine);
+        // A rebuild may interrupt a delivery waiting for a lock or co-op acknowledgement.
+        hopperWake.Add(below);
+        loading.Add(below);
+    }
+
+    private void WakeHopper(Vector2 source, Vector2 destination)
+    {
+        if (hopperPairs.ContainsKey(source)) hopperWake.Add(source);
+        if (hopperPairs.ContainsKey(destination + Vector2.UnitY)) hopperWake.Add(destination + Vector2.UnitY);
+    }
+
+    private void LoadHoppers()
+    {
+        foreach (var tile in hopperWake.ToArray())
+        {
+            var (hopper, machine) = hopperPairs[tile];
+            if (PendingMachine?.Invoke(tile) == true || Production.Busy(hopper)) continue;
+            hopperWake.Remove(tile);
+            if (loaded.Contains(tile) || !ReferenceEquals(lookup(tile), machine)
+                || !ReferenceEquals(lookup(tile - Vector2.UnitY), hopper)) continue;
+            try
+            {
+                if (Production.Idle(machine)) Production.TryMove(hopper, machine);
+            }
+            catch (Exception error) { ReportFailure?.Invoke(tile, error); }
+        }
+    }
+
     internal const int Reach = 3;
+    internal readonly HashSet<Vector2> ExtendedOrigins = new();
     internal readonly Dictionary<(Vector2,Side),Vector2> Extensions = new();
 
     // One bank tile, then water only. The first occupied tile blocks the
@@ -141,7 +184,8 @@ internal sealed class Network
             var next = Resolve(tile, side);
             return mode switch
             {
-                Port.Pull or Port.Both => Production.Endpoint(lookup(next)),
+                Port.Pull => lookup(next) is { } obj && Production.Endpoint(obj) && Production.CanPull(obj),
+                Port.Both => Production.Endpoint(lookup(next)),
                 Port.Auto when !cells.ContainsKey(next) => Production.Endpoint(lookup(next)),
                 Port.Auto or Port.Link => cells.TryGetValue(next, out var peer)
                     && peer[Ports.Opposite(side)] is Port.Auto or Port.Link,
@@ -183,11 +227,14 @@ internal sealed class Network
                 {
                     var item = lookup(next)!;
                     var endpoint = new End(lane, side, item is FarmPort port ? port.Anchor : next, item, cell.Rules[side]);
-                    if (mode is Port.Pull or Port.Both && item is not FarmPort { Shipping: true })
+                    if (mode is Port.Pull or Port.Both && Production.CanPull(item))
+                    {
                         node.Inputs.Add(endpoint);
+                        if (item is FarmPort building && (!Outlets.ContainsKey(building.Anchor) || mode == Port.Both))
+                            Outlets[building.Anchor] = (tile, side, mode);
+                    }
                     var receive = cell.Receive(side);
-                    if (mode is Port.Auto or Port.Both && item is not FarmPort { Pond: true } && !item.IsTapper()
-                        && (item is not FarmPort { Shipping: true } || (receive.HasFilter && !receive.Exclude)))
+                    if (mode is Port.Auto or Port.Both && Production.Enabled(item, receive))
                         node.Outputs.Add(endpoint with { Rule = receive });
                 }
                 else
@@ -199,11 +246,15 @@ internal sealed class Network
                     node.Links.Add((side, Channel(next, peer, side)));
                     mode = Port.Link;
                 }
+                if (mode == Port.Both && lookup(next) is { } station)
+                    mode = !Production.CanPull(station) ? Port.Auto : !Production.CanLoad(station) ? Port.Pull : mode;
                 visible = visible.Set(side, mode);
             }
             Visible.Add(tile, visible);
         }
         BuildGroups();
+        foreach (var key in Extensions.Keys) ExtendedOrigins.Add(key.Item1);
+        foreach (var outlet in Outlets.Values) ExtendedOrigins.Add(outlet.Pipe);
 
     }
 
@@ -228,6 +279,22 @@ internal sealed class Network
                     if (seen.Add(link.Next)) pending.Enqueue(link.Next);
             }
             if (inputs.Count == 0 || outputs.Count == 0) continue;
+            // The two lids of a Junimo Chest route point into one global
+            // inventory. Keep each physical lane, but schedule one source.
+            var inventories = new Dictionary<object, End>(ReferenceEqualityComparer.Instance);
+            void ShareInventory(List<End> ends)
+            {
+                for (int i = 0; i < ends.Count; i++)
+                {
+                    if (ends[i].Item is not Chest chest || !Production.Storage(chest)) continue;
+                    var inventory = chest.GetItemsForPlayer();
+                    if (inventories.TryGetValue(inventory, out var owner))
+                        ends[i] = ends[i] with { Tile = owner.Tile, Item = owner.Item };
+                    else inventories.Add(inventory, ends[i]);
+                }
+            }
+            ShareInventory(inputs);
+            ShareInventory(outputs);
             var sources = Ordered(inputs);
             var pulling = sources.Select(s => s.Tile).ToHashSet();
             // A chest cannot feed itself through a loop. Machines may be fed and emptied.
@@ -260,8 +327,11 @@ internal sealed class Network
                 if (source.Item is not Chest && (distinctTargets.Count > 1 || !distinctTargets.Contains(source.Tile)))
                     collecting.Add(source.Tile);
             foreach (var target in targets)
-                if (target.Item is not Chest && (pulling.Count > 1 || !pulling.Contains(target.Tile)))
-                    loading.Add(target.Tile);
+            {
+                if (pulling.Count == 1 && pulling.Contains(target.Tile)) continue;
+                if (target.Item is Chest { QualifiedItemId: "(BC)275" }) fedHoppers.Add(target.Tile);
+                else if (target.Item is not Chest) loading.Add(target.Tile);
+            }
             foreach (var endpoint in sources.Concat(targets).DistinctBy(e => e.Tile))
             {
                 if (!watchers.TryGetValue(endpoint.Tile, out var list))
@@ -357,6 +427,7 @@ internal sealed class Network
             else break;
         }
         supplies.Clear();
+        if (hopperWake.Count != 0) LoadHoppers();
 
         foreach (var group in active)
         {
@@ -420,6 +491,7 @@ internal sealed class Network
                     bool waiting = offers.TryGetValue(target.Tile, out var list);
                     if (!waiting && TryPair(group, routes, exits, pulse))
                     {
+                        WakeHopper(source.Tile, target.Tile);
                         if (target.Item is not Chest) loaded.Add(target.Tile);
                         Delivered(group, target.Tile, node);
                         return true;
@@ -475,6 +547,7 @@ internal sealed class Network
                 || PendingMachine?.Invoke(tile) == true || !Production.Idle(machine)) continue;
             supplies.Clear();
             used.Clear();
+            var products = new Dictionary<Placed, Placed?>(ReferenceEqualityComparer.Instance);
             try
             {
                 for (int i = 0; i < list.Count; i++)
@@ -485,14 +558,24 @@ internal sealed class Network
                         || !Available(source)) continue;
                     if (Production.InventoryOf(source.Item) is { } chest)
                     {
-                        for (int slot = 0; slot < chest.Items.Count; slot++)
-                            if (chest.Items[slot] is { Stack: > 0 } item && Accepts(offer, item.QualifiedItemId))
+                        var items = chest.GetItemsForPlayer();
+                        for (int slot = 0; slot < items.Count; slot++)
+                            if (items[slot] is { Stack: > 0 } item && Accepts(offer, item.QualifiedItemId))
                                 supplies.Add(new(chest, item, i));
                     }
-                    else if (Production.Product(source.Item) is { Stack: > 0 } product && Accepts(offer, product.QualifiedItemId))
-                        supplies.Add(new(source.Item, product, i));
+                    else
+                    {
+                        if (!products.TryGetValue(source.Item, out var product))
+                            products[source.Item] = product = Production.Product(source.Item);
+                        if (product is { Stack: > 0 } && Accepts(offer, product.QualifiedItemId))
+                            supplies.Add(new(source.Item, product, i));
+                    }
                 }
-                Production.LoadTogether(machine, supplies, used);
+                try { Production.LoadTogether(machine, supplies, used); }
+                finally
+                {
+                    foreach (var offer in list) Production.RefreshGrabber(offer.Routes[0].Main.Item);
+                }
                 if (used.Count == 0)
                 {
                     // Later offers waited behind the first instead of loading
@@ -505,6 +588,7 @@ internal sealed class Network
                         if (offer.Group.Served.Contains(source.Tile) || offer.Group.Faulted.Contains(source.Tile)
                             || !Available(source) || !TryPair(offer.Group, offer.Routes, offer.Exits, pulse)) continue;
                         loaded.Add(tile);
+                        WakeHopper(source.Tile, tile);
                         offer.Group.Served.Add(source.Tile);
                         Delivered(offer.Group, tile, offer.Node);
                         break;
@@ -515,6 +599,7 @@ internal sealed class Network
                 foreach (var (index, id) in used)
                 {
                     var offer = list[index];
+                    WakeHopper(offer.Routes[0].Main.Tile, tile);
                     offer.Group.Served.Add(offer.Routes[0].Main.Tile);
                     Delivered(offer.Group, tile, offer.Node);
                     if (pulse == null) continue;
@@ -550,11 +635,13 @@ internal sealed class Network
 
         // Equal-priority alternatives on the same chest form one set of eligible
         // slots. Try each slot once, even if several connections accept it.
-        if (Production.InventoryOf(source) is { } input && target is Chest output)
+        if (Production.InventoryOf(source) is { } input && target is Chest output && Production.Storage(output))
         {
-            for (int i = 0; i < input.Items.Count; i++)
+            var items = input.GetItemsForPlayer();
+            if (ReferenceEquals(items, output.GetItemsForPlayer())) return false;
+            for (int i = 0; i < items.Count; i++)
             {
-                if (input.Items[i] is not { Stack: > 0 } item) continue;
+                if (items[i] is not { Stack: > 0 } item) continue;
                 var entry = Accepting(routes, item.QualifiedItemId);
                 if (entry == null) continue;
                 var exit = Accepting(exits, item.QualifiedItemId);
@@ -565,6 +652,7 @@ internal sealed class Network
                     && Array.Exists(reversePull, r => r.Accepts(item.QualifiedItemId))
                     && Array.Exists(reverseReceive, r => r.Accepts(item.QualifiedItemId))) continue;
                 if (!Production.MoveSlot(input, output, i)) continue;
+                Production.RefreshGrabber(source);
                 pulse?.Invoke(Shortest(entry.Sides, exit.Sides));
                 return true;
             }
@@ -630,7 +718,7 @@ internal sealed class Network
 
     private List<Hop> Path(End source, End target)
     {
-        var key = (source.Tile, target.Tile, source.Lane, target.Lane);
+        var key = (source.Tile, target.Tile, source.Lane, target.Lane, source.Side, target.Side);
         if (paths.TryGetValue(key, out var cached)) return cached;
         var previous = new Dictionary<Lane, (Lane Parent, Side Exit)> { [source.Lane] = default };
         var queue = new Queue<Lane>();
