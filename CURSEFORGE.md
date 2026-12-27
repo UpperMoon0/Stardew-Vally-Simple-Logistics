@@ -19,7 +19,6 @@ Select **Both** to load and collect through the same pipe. Switch between **Pull
 - **Ship selected goods.** Connect to a farm shipping bin or Mini-Shipping Bin and set a Receive **Allow** list on the bin side. Empty lists and Block pause sales. All qualities of each listed, shippable item qualify. With separate wallets, the host receives the proceeds. Sales are tied to the specific bin. Set the list again if the bin changes or a saved filter has no bin identity.
 - **Work from the bank.** Point a land pipe straight at a crab pot up to three tiles away. Leave the gap clear. Set the pot and bait chest to Both to supply bait and bring the catch back.
 - **Use one chest.** Place a pipe between your chest and furnace. Choose Both at each end to send ore and coal and return finished bars.
-
 - **Smelt in parallel.** Run a supply line to several furnaces. Pull finished bars from the other side into a storage chest.
 - **Feed a furnace from two lines.** Set Pull on an ore chest and a charcoal kiln. Connect both to the same furnace. Coal waits in the kiln until the furnace can start a recipe. Allow coal on the kiln route and ore on the chest route.
 - **Sort a mining haul.** Give each receiving chest a filter for copper, iron or gold ore. Use priority to fill a preferred chest first.
