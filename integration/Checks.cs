@@ -276,6 +276,29 @@ public sealed class Checks : Mod
             && kiln.heldObject.Value?.QualifiedItemId == "(O)382" && chipper.depositedItem.Value != null, "Kiln cost");
         Require(Move(chipper,box) && chipper.depositedItem.Value == null, "Chipper reset");
 
+        // A saved kiln can retain its input and timer after the coal is gone.
+        // Exercise the game's real loader, including failed and repeated loads.
+        var stalled = Place(48,"114");
+        stalled.lastInputItem.Value = ItemRegistry.Create<Obj>("(O)388",203);
+        stalled.lastOutputRuleId.Value = "Default";
+        stalled.MinutesUntilReady = 30;
+        stalled.showNextIndex.Value = false;
+        var supplyWood = new Chest(true);
+        supplyWood.Items.Add(ItemRegistry.Create("(O)388",9));
+        Require(!Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 9
+            && stalled.heldObject.Value == null, "Empty kiln must still require a full batch");
+        supplyWood.Items[0].Stack = 105;
+        Require(Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 95
+            && stalled.heldObject.Value?.QualifiedItemId == "(O)382" && stalled.MinutesUntilReady == 30
+            && stalled.showNextIndex.Value, "Stale empty kiln did not restart");
+        Require(!Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 95, "Running kiln loaded twice");
+
+        stalled.readyForHarvest.Value = true;
+        var coalBin = new Chest(true);
+        Require(Move(stalled,coalBin) && coalBin.Items[0]?.QualifiedItemId == "(O)382"
+            && stalled.MinutesUntilReady == 0 && stalled.heldObject.Value == null, "Kiln harvest left a timer");
+        room.Objects.Remove(new Vector2(48,1));
+
         var smelter = Place(8,"13");
         var load = ModType("Production").GetMethod("LoadTogether", BindingFlags.NonPublic | BindingFlags.Static)!;
         var supplyType = ModType("Production+Supply");

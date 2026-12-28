@@ -64,7 +64,15 @@ internal static class Production
     }
 
     internal static bool Idle(Placed machine) => machine is not (CrabPot or FarmPort or Chest) && machine.heldObject.Value is null
-        && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0 && CanLoad(machine);
+        && !machine.readyForHarvest.Value && (machine.MinutesUntilReady <= 0 || EmptyKilnTimer(machine))
+        && CanLoad(machine);
+
+    // A vanilla kiln holds coal throughout processing. A dark, empty kiln
+    // with the previous wood recipe can retain a positive timer indefinitely.
+    // Let the native loader validate a new batch without modifying a failed load.
+    private static bool EmptyKilnTimer(Placed machine) =>
+        machine.QualifiedItemId == "(BC)114" && !machine.showNextIndex.Value
+        && machine.lastOutputRuleId.Value == "Default" && machine.lastInputItem.Value?.QualifiedItemId == "(O)388";
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
         pull.Accepts(item.QualifiedItemId) && send.Accepts(item.QualifiedItemId);
@@ -393,6 +401,8 @@ internal static class Production
             if (source is WoodChipper chipper) chipper.depositedItem.Value = null;
             source.readyForHarvest.Value = false;
             source.showNextIndex.Value = false;
+            if (source.MinutesUntilReady > 0 && EmptyKilnTimer(source))
+                source.MinutesUntilReady = 0;
             if (source is CrabPot pot)
             {
                 pot.bait.Value = null;

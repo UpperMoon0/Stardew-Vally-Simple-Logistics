@@ -8,7 +8,7 @@ namespace StardewValley
     {
         public static Inventory? autoLoadFrom;
         public Field<string?> lastOutputRuleId = new();
-        public Field<Object?> heldObject = new();
+        public Field<Object?> heldObject = new(), lastInputItem = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
         public int Category, MinutesUntilReady, Loads;
         public bool canBeShipped() => Category != -999;

@@ -249,6 +249,25 @@ internal static class NetworkTests
         check("alternative Pull skips rejected stack", a.Received == "(O)390" && b.Items.Count == 1
             && b.Items[0].QualifiedItemId == "(O)388" && paths.Single().Count == 3);
 
+        var stale = new Placed { QualifiedItemId = "(BC)114", MinutesUntilReady = 30 };
+        stale.lastInputItem.Value = new Placed { QualifiedItemId = "(O)388" };
+        stale.lastOutputRuleId.Value = "Default";
+        check("empty dark kiln accepts wood despite stale timer", Production.Idle(stale));
+        stale.heldObject.Value = new Placed { QualifiedItemId = "(O)382" };
+        check("kiln processing coal remains busy", !Production.Idle(stale));
+        stale.heldObject.Value = null;
+        stale.showNextIndex.Value = true;
+        check("lit kiln remains busy", !Production.Idle(stale));
+        stale.showNextIndex.Value = false;
+        stale.readyForHarvest.Value = true;
+        check("ready kiln remains busy", !Production.Idle(stale));
+        stale.readyForHarvest.Value = false;
+        stale.lastOutputRuleId.Value = "Custom";
+        check("custom kiln recipe timer is respected", !Production.Idle(stale));
+        stale.lastOutputRuleId.Value = "Default";
+        stale.QualifiedItemId = "(BC)13";
+        check("other machines keep their timers", !Production.Idle(stale));
+
         var chipper = new WoodChipper { QualifiedItemId = "(BC)211" };
         var kiln = new Placed { QualifiedItemId = "(BC)114", Cost = 10 };
         var wood = new Placed { QualifiedItemId = "(O)388", Stack = 20 };
