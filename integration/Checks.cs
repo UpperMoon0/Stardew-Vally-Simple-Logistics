@@ -486,6 +486,14 @@ public sealed class Checks : Mod
             target.showNextIndex.Value = false;
             target.readyForHarvest.Value = false;
             target.MinutesUntilReady = 37;
+            if (id == "FishSmoker")
+            {
+                var history = target.lastInputItem.Value;
+                target.lastInputItem.Value = ItemRegistry.Create<Obj>("(O)388");
+                Require(!Move(supply,target) && target.MinutesUntilReady == 37 && supply.Items.CountItemStacks() == 2,
+                    "Non-fish history cannot justify smoker timer recovery");
+                target.lastInputItem.Value = history;
+            }
             Require(!Move(new Chest(true),target) && target.MinutesUntilReady == 37, "Failed reload changed timer " + id);
             Require(Move(supply,target) && target.heldObject.Value != null && target.MinutesUntilReady == duration
                 && supply.Items.CountItemStacks() == 0, "Recover stale timer " + id);

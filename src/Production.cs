@@ -39,8 +39,11 @@ internal static class Production
             foreach (var trigger in rule.Triggers)
             {
                 if ((trigger.Trigger & MachineOutputTrigger.ItemPlacedInMachine) == 0) continue;
-                if (input == null || string.IsNullOrEmpty(trigger.RequiredItemId)
-                    || trigger.RequiredItemId == input.QualifiedItemId || trigger.RequiredItemId == input.ItemId) return true;
+                if (input == null) return true;
+                if (!string.IsNullOrEmpty(trigger.RequiredItemId) && trigger.RequiredItemId != input.QualifiedItemId
+                    && trigger.RequiredItemId != input.ItemId) continue;
+                if (trigger.RequiredTags is not { Count: > 0 } tags
+                    || ItemContextTagManager.DoAllTagsMatch(tags, input.GetContextTags())) return true;
             }
         }
         return false;
@@ -417,8 +420,9 @@ internal static class Production
             if (source is WoodChipper chipper) chipper.depositedItem.Value = null;
             source.readyForHarvest.Value = false;
             source.showNextIndex.Value = false;
-            // Retire the completed batch before a native restart sets its own timer.
-            if (source.MinutesUntilReady > 0 && Idle(source))
+            // Final delivery proves this batch ended even if a previous partial
+            // delivery retired the rule ID. Native restart may set a fresh timer.
+            if (source.MinutesUntilReady > 0 && source is not CrabPot && CanLoad(source))
                 source.MinutesUntilReady = 0;
             if (source is CrabPot pot)
             {

@@ -4,8 +4,13 @@ namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
     internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public int maximumStackSize() => 999; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Object { Category = (this as Object)?.Category ?? 0, Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
+    internal static class ItemContextTagManager
+    {
+        public static bool DoAllTagsMatch(List<string> tags, HashSet<string> actual) => tags.All(actual.Contains);
+    }
     internal class Object : Item
     {
+        public HashSet<string> GetContextTags() => new();
         public static Inventory? autoLoadFrom;
         public Field<string?> lastOutputRuleId = new();
         public Field<Object?> heldObject = new(), lastInputItem = new();
@@ -53,6 +58,7 @@ namespace StardewValley
     {
         public string Id = "";
         public string? RequiredItemId;
+        public List<string>? RequiredTags => null;
         public TriggerRule[] Triggers => new[] { this };
         public GameData.Machines.MachineOutputTrigger Trigger => GameData.Machines.MachineOutputTrigger.ItemPlacedInMachine;
     }

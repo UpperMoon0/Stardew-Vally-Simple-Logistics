@@ -122,6 +122,18 @@ internal static class StationChecks
             Production.TryMove(repeat,mini,default,allow) && repeat.heldObject.Value?.Stack == 1
             && Production.TryMove(repeat,mini,default,allow) && !Production.TryMove(repeat,mini,default,allow)
             && mini.Stored == 3);
+        var processor = Device("12");
+        processor.lastOutputRuleId.Value = "Recalculate";
+        processor.lastInputItem.Value = new Machine { QualifiedItemId = "(O)24" };
+        processor.heldObject.Value = new Machine { QualifiedItemId = "(O)184", Stack = 2 };
+        processor.readyForHarvest.Value = true;
+        processor.MinutesUntilReady = 37;
+        check("projected partial shipment preserves the remaining batch",
+            Production.TryMove(processor,mini,default,allow) && processor.lastOutputRuleId.Value == null
+            && processor.MinutesUntilReady == 37 && !Production.Idle(processor));
+        check("final projected shipment retires timer without recipe history",
+            Production.TryMove(processor,mini,default,allow) && !Production.TryMove(processor,mini,default,allow)
+            && mini.Stored == 5 && processor.MinutesUntilReady == 0 && Production.Idle(processor));
         foreach (var id in new[]{"265","Anvil"})
             check(id + " requires explicit allow", !Production.Enabled(Device(id),default)
                 && !Production.Enabled(Device(id),allow with { Exclude = true }) && Production.Enabled(Device(id),allow));
