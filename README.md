@@ -128,7 +128,7 @@ For custom artwork, edit `ConnectorOverrides` in `Mods/NsTut.Automation/config.j
 
 - Use the qualified item ID, such as `(BC)DeluxeWormBin` or `(BC)Author.Mod_Machine`. The built-in refrigerators share `KitchenFridge`. For the moving crab pot use `(O)710`. Building sleeve keys include `Building/Mill` and `Building/Fish Pond`. Their shared output markers follow the game’s box and bucket locations.
 - Name the face of the **machine**. A pipe to its left uses `Left`. A pipe below it uses `Bottom`. Omit any face to keep the automatic value.
-- Each value is the distance into the 64-pixel tile from that edge. Zero touches the tile boundary. Try steps of 4 world pixels, equal to one sprite pixel. Values are limited to 0–32. For tall sprites, `Top` also accepts −32 to 0 so the head can sit above the tile. Crossings keep that head clear of the horizontal pipe.
+- Each value is the distance into the 64-pixel tile from that edge. Zero touches the tile boundary. Try steps of 4 world pixels, equal to one sprite pixel. Values are limited to 0–32. For tall sprites, `Top` also accepts −48 to 0 so the head can sit above the tile. Bends and crossings use the same contact point as straight pipes.
 - These settings are local visuals. They do not change which tiles connect or what items move. Custom drawing code or nonstandard textures may need manual overrides.
 
 ## Routing

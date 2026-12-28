@@ -458,6 +458,8 @@ public sealed class ModEntry : Mod
         if (location.Objects.TryGetValue(below, out var cover) && cover.bigCraftable.Value && !IsPipe(cover))
             markerFloor = Math.Max(markerFloor, StationArt.Front(below, cover.IsTapper()));
         bool hover = Context.IsPlayerFree && Game1.currentCursorTile == tile;
+        int southTop = cover is not null && !IsPipe(cover) && PipeArt.HasSouthFitting(visible.South, hover)
+            && (visible.South != Port.Auto || Production.CanLoad(cover)) ? StationArt.For(cover).Top : 0;
         var shape = PipeArt.Shape(visible);
         __0.Draw(sheet, position, shape, Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
         map.MissingPulls.TryGetValue(tile, out int missing);
@@ -469,26 +471,48 @@ public sealed class ModEntry : Mod
             if (mode == Port.Closed)
             {
                 if (marker.HasValue)
-                    __0.Draw(sheet, position, marker.Value, Color.White * __3, 0f, Vector2.Zero,
+                {
+                    var warning = side == Side.North ? new Vector2(0, PipeArt.NorthOffset(0, southTop)) : Vector2.Zero;
+                    __0.Draw(sheet, position + warning, marker.Value, Color.White * __3, 0f, Vector2.Zero,
                         4f, SpriteEffects.None, markerFloor);
+                }
                 continue;
             }
             if (map.Extensions.TryGetValue((tile,side), out var potTile)
                 && location.Objects.TryGetValue(potTile, out var device) && device is CrabPot pot)
             {
                 var bank = pot.directionOffset.Value;
-                var (start, rim, rotation) = PipeArt.PotTube(side, tile, potTile, bank + pot.shake,
+                var (start, bend, exit, rim) = PipeArt.PotTube(side, tile, potTile, bank, pot.shake,
                     Game1.currentGameTime.TotalGameTime.TotalMilliseconds,
                     StationArt.Special(pot.QualifiedItemId, ConnectorProfile.Pot));
-                var length = Vector2.Distance(start, rim);
-                __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, start), PipeArt.Straight(Side.South),
-                    Color.White * __3, rotation, new Vector2(8, 0), new Vector2(4, length / 16), SpriteEffects.None, depth);
+                void Sleeve(Vector2 from, Vector2 to, float layer)
+                {
+                    if (from == to) return;
+                    bool vertical = from.X == to.X;
+                    var origin = Vector2.Min(from, to) - (vertical ? new Vector2(32, 0) : new Vector2(0, 32));
+                    var scale = vertical ? new Vector2(4, Math.Abs(to.Y - from.Y) / 16)
+                        : new Vector2(Math.Abs(to.X - from.X) / 16, 4);
+                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, origin),
+                        PipeArt.Straight(vertical ? Side.South : Side.East), Color.White * __3,
+                        0f, Vector2.Zero, scale, SpriteEffects.None, layer);
+                }
+                var axis = PipeArt.Direction(side);
+                if (bend == exit)
+                    Sleeve(start, rim, depth);
+                else
+                {
+                    Sleeve(start, bend + axis * 16, depth);
+                    Sleeve(exit - axis * 16, rim, depth);
+                    // Join the copper interiors over both 4px inner outlines.
+                    var (a, b) = PipeArt.CrossSleeve(bend, exit);
+                    Sleeve(a, b, depth + .000001f);
+                }
                 if (marker.HasValue)
                 {
                     // Vanilla draws the moving water lip in front of the pot.
                     float front = (potTile.Y * 64 + bank.Y + potTile.X % 4) / 9999f + .00001f;
-                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, rim), PipeArt.Arrow(Side.South, mode),
-                        Color.White * __3, rotation, new Vector2(8, 16), 4f, SpriteEffects.None, front);
+                    __0.Draw(sheet, Game1.GlobalToLocal(Game1.viewport, rim), PipeArt.Arrow(side, mode),
+                        Color.White * __3, 0f, new Vector2(8) + axis * 8, 4f, SpriteEffects.None, front);
                 }
                 continue;
             }
@@ -496,12 +520,22 @@ public sealed class ModEntry : Mod
             if (FarmPort.At(location, adjacent) is not { } target) continue;
             var profile = target is Chest && !location.Objects.ContainsKey(adjacent)
                 ? StationArt.Special("KitchenFridge", ConnectorProfile.Flush) : StationArt.For(target);
-            var (tube, source, offset) = PipeArt.Connection(side, mode, profile, visible);
+            var (tube, source, offset) = PipeArt.Connection(side, mode, profile);
             if (tube.Width > 0 && tube.Height > 0)
             {
                 tube.Offset((int)position.X, (int)position.Y);
                 __0.Draw(sheet, tube, PipeArt.Straight(side), Color.White * __3,
                     0f, Vector2.Zero, SpriteEffects.None, depth);
+            }
+            // Tall lids cut through the curve of a two-way elbow. Carry the
+            // incoming lane straight to the collar before the lid hides it.
+            if (side == Side.South && profile.Top <= -32 && !visible.Bridge
+                && visible.North == Port.Closed && (visible.West == Port.Closed) != (visible.East == Port.Closed))
+            {
+                var neck = new Rectangle((int)position.X + (visible.West == Port.Closed ? 32 : 0),
+                    (int)position.Y - 4, 32, 64);
+                __0.Draw(sheet, neck, PipeArt.Straight(Side.East), Color.White * __3,
+                    0f, Vector2.Zero, SpriteEffects.None, depth + .000001f);
             }
             if (!marker.HasValue || mode == Port.Auto && !Production.CanLoad(target)) continue;
             if (mode is Port.Pull or Port.Both && target is FarmPort building
@@ -513,7 +547,12 @@ public sealed class ModEntry : Mod
                     Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
                 continue;
             }
-            float frontDepth = Math.Max(markerFloor, StationArt.Front(adjacent, target is not FarmPort && target.IsTapper()));
+            if (side == Side.North) offset.Y = PipeArt.NorthOffset(offset.Y, southTop);
+            // The animated lid must occlude the last row of its own fitting.
+            // Other markers still need to clear unrelated sprites below them.
+            float frontDepth = side == Side.South && target is Chest && profile.Top > -48 && location.Objects.ContainsKey(adjacent)
+                ? depth + .000004f
+                : Math.Max(markerFloor, StationArt.Front(adjacent, target is not FarmPort && target.IsTapper()));
             __0.Draw(sheet, position + offset, source, Color.White * __3,
                 0f, Vector2.Zero, 4f, SpriteEffects.None, frontDepth);
         }

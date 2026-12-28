@@ -9,7 +9,7 @@ namespace NsTut.Automation;
 
 internal static class StationArt
 {
-    private static readonly Dictionary<(string Id, int Index, int Frame), ConnectorProfile> Profiles = new();
+    private static readonly Dictionary<(string Id, int Index, int Frame, int Lid), ConnectorProfile> Profiles = new();
     private static Dictionary<string, ConnectorOverride> overrides = new();
     private static IMonitor monitor = null!;
 
@@ -33,7 +33,10 @@ internal static class StationArt
             : station.showNextIndex.Value ? 1 : 0;
         if (station.heldObject.Value is { } egg && station.GetMachineData()?.IsIncubator == true)
             frame = FarmAnimal.GetAnimalDataFromEgg(egg, station.Location)?.IncubatorParentSheetOffset ?? 1;
-        var key = (id, station.ParentSheetIndex, frame);
+        // Chest.draw composites a separate lid over the base. Anchor to the
+        // closed silhouette so opening the lid never moves the pipe.
+        int lid = station is Chest chest && chest.playerChest.Value ? chest.startingLidFrame.Value : 0;
+        var key = (id, station.ParentSheetIndex, frame, lid);
         if (Profiles.TryGetValue(key, out var cached)) return cached;
 
         var profile = ConnectorProfile.Default;
@@ -49,6 +52,14 @@ internal static class StationArt
                 {
                     var pixels = new Color[512];
                     texture.GetData(0, rect, pixels, 0, pixels.Length);
+                    if (lid > 0 && data.GetSourceRect(0, lid) is { Width: 16, Height: 32 } lidRect
+                        && texture.Bounds.Contains(lidRect))
+                    {
+                        var overlay = new Color[pixels.Length];
+                        texture.GetData(0, lidRect, overlay, 0, overlay.Length);
+                        for (int i = 0; i < pixels.Length; i++)
+                            if (overlay[i].A > pixels[i].A) pixels[i] = overlay[i];
+                    }
                     profile = ConnectorProfile.Measure(pixels);
                 }
             }
