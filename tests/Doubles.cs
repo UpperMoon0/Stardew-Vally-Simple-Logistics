@@ -42,11 +42,17 @@ namespace StardewValley
             return true;
         }
         public Data? GetMachineData() => !QualifiedItemId.StartsWith("(BC)") || this is Objects.Chest ? null
-            : new() { IsIncubator = ItemId is "101" or "254", OutputRules = ItemId is "154" or "DeluxeWormBin" or "10" or "117" or "246" or "231" or "9" or "280" or "127" or "160" or "128" or "MushroomLog" ? null : new[] { new TriggerRule() }, AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
+            : new() { IsIncubator = ItemId is "101" or "254", OutputRules = ItemId is "154" or "DeluxeWormBin" or "10" or "117" or "246" or "231" or "9" or "280" or "127" or "160" or "128" or "MushroomLog" ? null : new[] { new TriggerRule
+            {
+                Id = ItemId == "13" ? "Default_CopperOre" : "Default",
+                RequiredItemId = ItemId switch { "13" => "(O)378", "114" => "(O)388", _ => null }
+            } }, AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
     }
     internal class CostData { public string ItemId => "382"; }
     internal class TriggerRule
     {
+        public string Id = "";
+        public string? RequiredItemId;
         public TriggerRule[] Triggers => new[] { this };
         public GameData.Machines.MachineOutputTrigger Trigger => GameData.Machines.MachineOutputTrigger.ItemPlacedInMachine;
     }
