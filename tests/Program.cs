@@ -267,9 +267,9 @@ foreach (var side in Ports.Sides)
 {
     var (dx,dy) = Pipe.Offset(side);
     var profile = new ConnectorProfile(16,16,16,16);
-    var area = PipeArt.Connection(side,Port.Auto,profile,Ports.Shut).Tube;
+    var area = PipeArt.Connection(side,Port.Auto,profile).Tube;
     var sourceRect = PipeArt.Straight(side);
-    Check($"continuous endpoint sleeve {side}", PipeArt.Connection(side,Port.Pull,profile,Ports.Shut).Tube == area
+    Check($"continuous endpoint sleeve {side}", PipeArt.Connection(side,Port.Pull,profile).Tube == area
         && area.Contains(32+dx*33,32+dy*33)
         && area.Contains(32+dx*47,32+dy*47) && !area.Intersects(new Rectangle(0,0,64,64))
         && sheet[sourceRect.Center.Y*PipeArt.Width+sourceRect.Center.X].A == 255);

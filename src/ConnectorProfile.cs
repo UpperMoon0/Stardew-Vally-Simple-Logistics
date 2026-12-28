@@ -30,7 +30,7 @@ internal readonly record struct ConnectorProfile(int Top, int Right, int Bottom,
     public ConnectorProfile Apply(ConnectorOverride? values)
     {
         static int Limit(int? value, int fallback) => Math.Clamp(value ?? fallback, 0, 32);
-        return values == null ? this : new(Math.Clamp(values.Top ?? Top, -32, 32), Limit(values.Right, Right),
+        return values == null ? this : new(Math.Clamp(values.Top ?? Top, -48, 32), Limit(values.Right, Right),
             Limit(values.Bottom, Bottom), Limit(values.Left, Left));
     }
 
@@ -52,7 +52,7 @@ internal readonly record struct ConnectorProfile(int Top, int Right, int Bottom,
                     int x = dx == 0 ? cross : dx > 0 ? distance : 15 - distance;
                     int y = dy == 0 ? cross : dy > 0 ? distance : 15 - distance;
                     if (pixels[(y + 16) * 16 + x].A >= 128 && ++solid == 2)
-                        return Math.Max(-32, (distance + 1) * 4);
+                        return Math.Max(-48, (distance + 1) * 4);
                 }
             }
             return Default.Reach(direction);

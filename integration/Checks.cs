@@ -60,6 +60,15 @@ public sealed class Checks : Mod
                 stub.modData["NsTut.Automation/Rules"] = rules;
                 stub.modData["NsTut.Automation/ReceiveRules"] = rules;
                 stub.modData["NsTut.Automation/Ports"] = new string(sides);
+                if (id == "(BC)130" && side == 2)
+                {
+                    // Turn west immediately above the lid as on a shoreline network.
+                    sides[4] = '1';
+                    stub.modData["NsTut.Automation/Ports"] = new string(sides);
+                    var west = ItemRegistry.Create<Obj>("(BC)NsTut.Automation_PushPipe");
+                    west.modData["NsTut.Automation/Ports"] = "J4144";
+                    room.Objects.Add(center - Vector2.One, west);
+                }
                 room.Objects.Add(center - directions[side], stub);
             }
         }
@@ -101,13 +110,23 @@ public sealed class Checks : Mod
         foreach (var direction in directions)
         {
             var edge = centers[i] * 64 + new Vector2(32) - direction * 32;
+            if (stations[i] is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest" && direction == Vector2.UnitY)
+            {
+                for (int y = -64; y < 8; y++)
+                for (int x = -16; x < 16; x++)
+                {
+                    int index = ((int)edge.Y + y) * image.Width + (int)edge.X + x;
+                    if (bare[index].A == 255)
+                        Require(pixels[index] == bare[index], "Top fitting drew through the chest lid");
+                }
+            }
             // Verify the rendered chevron survived vanilla object occlusion.
             bool receiveOnly = stations[i] is "(BC)101" or "(BC)156" or "(BC)254" or "(BC)248";
             if (!receiveOnly && mode != '0')
             {
                 int engraved = 0;
                 var across = new Vector2(-direction.Y, direction.X);
-                for (int along = -48; along < 32; along += 4)
+                for (int along = direction == Vector2.UnitY ? -64 : -48; along < 32; along += 4)
                 for (int lateral = -20; lateral < 20; lateral += 4)
                 {
                     var sample = edge + direction * (along + 2) + across * (lateral + 2);

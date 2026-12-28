@@ -79,18 +79,19 @@ internal static class PipeArt
         return sheet;
     }
 
-    // Match CrabPot.draw, including its per-column phase. Interpolate the
-    // bank offset across the whole exposed pipe so corners stay connected.
-    internal static (Vector2 Start, Vector2 Rim, float Rotation) PotTube(
-        Side side, Vector2 pipe, Vector2 pot, Vector2 bank, double milliseconds, ConnectorProfile profile)
+    // A floating pot slides against the fitting. Only motion along the
+    // pipe changes its length. A permanent bank offset gets a square jog.
+    internal static (Vector2 Start, Vector2 Bend, Vector2 Exit, Vector2 Rim) PotTube(
+        Side side, Vector2 pipe, Vector2 pot, Vector2 bank, Vector2 shake, double milliseconds, ConnectorProfile profile)
     {
         var axis = Direction(side);
         var start = pipe * 64 + new Vector2(32) + axis * 16;
         int bob = (int)(Math.Sin(milliseconds / 500 + pot.X * 64) * 8 + 8);
-        var center = pot * 64 + new Vector2(32, 32 + bob) + bank;
-        var rim = center - axis * (32 - Math.Max(0, profile.Reach(side)));
-        var delta = rim - start;
-        return (start, rim, MathF.Atan2(-delta.X, delta.Y));
+        var center = pot * 64 + new Vector2(32, 32 + bob) + bank + shake;
+        var length = Vector2.Dot(center - start, axis) - 32 + Math.Max(0, profile.Reach(side));
+        var cross = bank - axis * Vector2.Dot(bank, axis);
+        var bend = start + axis * Math.Max(0, length - 24);
+        return (start, bend, bend + cross, start + axis * length + cross);
     }
 
     // Spare atlas cell following the twelve directional markers.
@@ -105,15 +106,13 @@ internal static class PipeArt
         ".######."
     };
 
-    // A single point controls both the tube and its marker. A compact
-    // southern fitting clears the horizontal lane even on bridges and tees.
+    // The target silhouette owns the contact point even at a bend or tee.
+    // A tall lid can start inside the junction tile.
     internal static (Rectangle Tube, Rectangle Marker, Vector2 Offset) Connection(
-        Side side, Port mode, ConnectorProfile profile, Ports visible)
+        Side side, Port mode, ConnectorProfile profile)
     {
         var (dx, dy) = Pipe.Offset(side);
         int reach = profile.Reach(side);
-        if (side == Side.South && (visible.Bridge || visible.West != Port.Closed || visible.East != Port.Closed))
-            reach = Math.Max(0, reach);
         int length = Math.Max(0, reach);
         var tube = new Rectangle(dx < 0 ? -length : dx * 64, dy < 0 ? -length : dy * 64,
             dx == 0 ? 64 : length, dy == 0 ? 64 : length);
