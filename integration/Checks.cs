@@ -276,6 +276,29 @@ public sealed class Checks : Mod
             && kiln.heldObject.Value?.QualifiedItemId == "(O)382" && chipper.depositedItem.Value != null, "Kiln cost");
         Require(Move(chipper,box) && chipper.depositedItem.Value == null, "Chipper reset");
 
+        // A saved kiln can retain its input and timer after the coal is gone.
+        // Exercise the game's real loader, including failed and repeated loads.
+        var stalled = Place(48,"114");
+        stalled.lastInputItem.Value = ItemRegistry.Create<Obj>("(O)388",203);
+        stalled.lastOutputRuleId.Value = "Default";
+        stalled.MinutesUntilReady = 30;
+        stalled.showNextIndex.Value = false;
+        var supplyWood = new Chest(true);
+        supplyWood.Items.Add(ItemRegistry.Create("(O)388",9));
+        Require(!Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 9
+            && stalled.heldObject.Value == null, "Empty kiln must still require a full batch");
+        supplyWood.Items[0].Stack = 105;
+        Require(Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 95
+            && stalled.heldObject.Value?.QualifiedItemId == "(O)382" && stalled.MinutesUntilReady == 30
+            && stalled.showNextIndex.Value, "Stale empty kiln did not restart");
+        Require(!Move(supplyWood,stalled) && supplyWood.Items[0].Stack == 95, "Running kiln loaded twice");
+
+        stalled.readyForHarvest.Value = true;
+        var coalBin = new Chest(true);
+        Require(Move(stalled,coalBin) && coalBin.Items[0]?.QualifiedItemId == "(O)382"
+            && stalled.MinutesUntilReady == 0 && stalled.heldObject.Value == null, "Kiln harvest left a timer");
+        room.Objects.Remove(new Vector2(48,1));
+
         var smelter = Place(8,"13");
         var load = ModType("Production").GetMethod("LoadTogether", BindingFlags.NonPublic | BindingFlags.Static)!;
         var supplyType = ModType("Production+Supply");
@@ -308,12 +331,19 @@ public sealed class Checks : Mod
         }
         finally { Game1.gameMode = previousMode; }
 
+        void StaleFurnace(Obj machine)
+        {
+            machine.lastInputItem.Value = ItemRegistry.Create<Obj>("(O)378",5);
+            machine.lastOutputRuleId.Value = "Default_CopperOre";
+            machine.MinutesUntilReady = 37;
+        }
+        StaleFurnace(smelter);
         bool Fire() => Feed(smelter, (kiln, kiln.heldObject.Value!), (box, box.Items[0])).Count == 2;
         kiln.readyForHarvest.Value = true;
         kiln.MinutesUntilReady = 0;
         box.Items.Clear();
         box.Items.Add(ItemRegistry.Create("(O)378",4));
-        Require(!Fire() && kiln.heldObject.Value?.Stack == 1 && box.Items[0].Stack == 4, "Wait for ore");
+        Require(!Fire() && smelter.MinutesUntilReady == 37 && kiln.heldObject.Value?.Stack == 1 && box.Items[0].Stack == 4, "Wait for ore");
         box.Items[0].Stack = 6;
         Require(!Move(box,smelter) && Fire() && smelter.heldObject.Value?.QualifiedItemId == "(O)334"
             && box.Items[0]?.Stack == 1 && kiln.heldObject.Value == null && !kiln.readyForHarvest.Value,
@@ -433,6 +463,8 @@ public sealed class Checks : Mod
         }
         int stationX = 40;
         foreach (var (id,ingredient,amount,coal) in new[] {
+            ("13","378",5,1), ("114","388",10,0), ("12","24",1,0), ("15","24",1,0), ("24","176",1,0),
+            ("16","184",1,0), ("17","440",1,0), ("19","430",1,0), ("20","168",1,0),
             ("HeavyFurnace","378",25,3), ("FishSmoker","145",1,1), ("BaitMaker","145",1,0),
             ("Dehydrator","398",5,0), ("25","24",1,0), ("158","766",100,0),
             ("90","881",5,0), ("182","535",1,0), ("156","680",1,0) })
@@ -442,7 +474,36 @@ public sealed class Checks : Mod
             supply.Items.Add(ItemRegistry.Create("(O)" + ingredient,amount));
             if (coal > 0) supply.Items.Add(ItemRegistry.Create("(O)382",coal));
             Require(Move(supply,target) && target.heldObject.Value != null && supply.Items.CountItemStacks() == 0,
-                "Native processing " + id);
+                "Native processing " + id + " " + target.Name);
+
+            // Use real game-created recipe history, then model a save with
+            // no remaining product and an orphaned countdown.
+            int duration = target.MinutesUntilReady;
+            supply.Items.Add(ItemRegistry.Create("(O)" + ingredient,amount));
+            if (coal > 0) supply.Items.Add(ItemRegistry.Create("(O)382",coal));
+            Require(!Move(supply,target) && supply.Items[0].Stack == amount, "Running batch protected " + id);
+            target.heldObject.Value = null;
+            target.showNextIndex.Value = false;
+            target.readyForHarvest.Value = false;
+            target.MinutesUntilReady = 37;
+            if (id == "FishSmoker")
+            {
+                var history = target.lastInputItem.Value;
+                target.lastInputItem.Value = ItemRegistry.Create<Obj>("(O)388");
+                Require(!Move(supply,target) && target.MinutesUntilReady == 37 && supply.Items.CountItemStacks() == 2,
+                    "Non-fish history cannot justify smoker timer recovery");
+                target.lastInputItem.Value = history;
+            }
+            Require(!Move(new Chest(true),target) && target.MinutesUntilReady == 37, "Failed reload changed timer " + id);
+            Require(Move(supply,target) && target.heldObject.Value != null && target.MinutesUntilReady == duration
+                && supply.Items.CountItemStacks() == 0, "Recover stale timer " + id);
+            target.readyForHarvest.Value = true;
+            var collected = new Chest(true);
+            if (id == "156")
+                Require(!Move(target,collected) && target.heldObject.Value != null, "Protect slime incubation");
+            else
+                Require(Move(target,collected) && target.MinutesUntilReady == 0 && !Move(target,collected),
+                    "End batch exactly once " + id);
         }
         var salvage = Place(stationX++,"265");
         var crafts = new Chest(true);
@@ -491,6 +552,7 @@ public sealed class Checks : Mod
         loader.Items.Add(ItemRegistry.Create("(O)378",10));
         loader.Items.Add(ItemRegistry.Create("(O)382",1));
         ore.Items.Add(ItemRegistry.Create("(O)382",1));
+        StaleFurnace(smelt);
         var loaderMap = entry.GetMethod("Scan",flags)!.Invoke(null,new object[]{feedRoom})!;
         void LoadTick() => loaderMap.GetType().GetMethod("Run")!.Invoke(loaderMap,
             new object?[]{Activator.CreateInstance(ModType("Network+Rotation")),null,0L,0});

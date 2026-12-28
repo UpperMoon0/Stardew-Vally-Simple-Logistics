@@ -4,11 +4,16 @@ namespace StardewValley
 {
     internal class Field<T> { public T Value = default!; }
     internal class Item { public string QualifiedItemId = ""; public string ItemId => QualifiedItemId.Split(')').Last(); public int Stack, Quality; public int maximumStackSize() => 999; public bool canStackWith(Item other) => other.QualifiedItemId == QualifiedItemId && Quality == other.Quality; public Item getOne() => new Object { Category = (this as Object)?.Category ?? 0, Stack = 1, Quality = Quality, QualifiedItemId = QualifiedItemId }; }
+    internal static class ItemContextTagManager
+    {
+        public static bool DoAllTagsMatch(List<string> tags, HashSet<string> actual) => tags.All(actual.Contains);
+    }
     internal class Object : Item
     {
+        public HashSet<string> GetContextTags() => new();
         public static Inventory? autoLoadFrom;
         public Field<string?> lastOutputRuleId = new();
-        public Field<Object?> heldObject = new();
+        public Field<Object?> heldObject = new(), lastInputItem = new();
         public Field<bool> readyForHarvest = new(), showNextIndex = new();
         public int Category, MinutesUntilReady, Loads;
         public bool canBeShipped() => Category != -999;
@@ -42,11 +47,18 @@ namespace StardewValley
             return true;
         }
         public Data? GetMachineData() => !QualifiedItemId.StartsWith("(BC)") || this is Objects.Chest ? null
-            : new() { IsIncubator = ItemId is "101" or "254", OutputRules = ItemId is "154" or "DeluxeWormBin" or "10" or "117" or "246" or "231" or "9" or "280" or "127" or "160" or "128" or "MushroomLog" ? null : new[] { new TriggerRule() }, AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
+            : new() { IsIncubator = ItemId is "101" or "254", OutputRules = ItemId is "154" or "DeluxeWormBin" or "10" or "117" or "246" or "231" or "9" or "280" or "127" or "160" or "128" or "MushroomLog" ? null : new[] { new TriggerRule
+            {
+                Id = ItemId == "13" ? "Default_CopperOre" : "Default",
+                RequiredItemId = ItemId switch { "13" => "(O)378", "114" => "(O)388", _ => null }
+            } }, AdditionalConsumedItems = Fuel > 0 ? new() { new CostData() } : null };
     }
     internal class CostData { public string ItemId => "382"; }
     internal class TriggerRule
     {
+        public string Id = "";
+        public string? RequiredItemId;
+        public List<string>? RequiredTags => null;
         public TriggerRule[] Triggers => new[] { this };
         public GameData.Machines.MachineOutputTrigger Trigger => GameData.Machines.MachineOutputTrigger.ItemPlacedInMachine;
     }

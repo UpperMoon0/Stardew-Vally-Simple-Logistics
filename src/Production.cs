@@ -23,14 +23,30 @@ internal static class Production
         && obj.QualifiedItemId is not ("(BC)101" or "(BC)254" or "(BC)156")
         && (obj is Chest or FarmPort or CrabPot || obj.GetMachineData()?.IsIncubator != true);
 
-    internal static bool CanLoad(Placed obj)
+    internal static bool CanLoad(Placed obj) => AcceptsInput(obj, previousRecipeOnly: false);
+
+    private static bool AcceptsInput(Placed obj, bool previousRecipeOnly)
     {
         if (obj is FarmPort port) return !port.Pond;
         if (obj is Chest or CrabPot) return true;
         if (Grabber(obj) || obj.IsTapper()) return false;
-        var data = obj.GetMachineData();
-        return data?.OutputRules?.Any(rule => rule.Triggers?.Any(trigger =>
-            (trigger.Trigger & MachineOutputTrigger.ItemPlacedInMachine) != 0) == true) == true;
+        if (obj.GetMachineData()?.OutputRules is not { } rules) return false;
+        var input = previousRecipeOnly ? obj.lastInputItem.Value : null;
+        if (previousRecipeOnly && (input == null || string.IsNullOrEmpty(obj.lastOutputRuleId.Value))) return false;
+        foreach (var rule in rules)
+        {
+            if (rule.Triggers == null || (previousRecipeOnly && rule.Id != obj.lastOutputRuleId.Value)) continue;
+            foreach (var trigger in rule.Triggers)
+            {
+                if ((trigger.Trigger & MachineOutputTrigger.ItemPlacedInMachine) == 0) continue;
+                if (input == null) return true;
+                if (!string.IsNullOrEmpty(trigger.RequiredItemId) && trigger.RequiredItemId != input.QualifiedItemId
+                    && trigger.RequiredItemId != input.ItemId) continue;
+                if (trigger.RequiredTags is not { Count: > 0 } tags
+                    || ItemContextTagManager.DoAllTagsMatch(tags, input.GetContextTags())) return true;
+            }
+        }
+        return false;
     }
 
     internal static bool Enabled(Placed obj, Rule receive) => CanLoad(obj)
@@ -63,8 +79,19 @@ internal static class Production
         return false;
     }
 
-    internal static bool Idle(Placed machine) => machine is not (CrabPot or FarmPort or Chest) && machine.heldObject.Value is null
-        && !machine.readyForHarvest.Value && machine.MinutesUntilReady <= 0 && CanLoad(machine);
+    internal static bool Idle(Placed machine)
+    {
+        if (machine is CrabPot or FarmPort or Chest || machine.heldObject.Value != null
+            || machine.readyForHarvest.Value) return false;
+        if (machine.MinutesUntilReady <= 0) return CanLoad(machine);
+
+        // Native input recipes hold their product (or egg) throughout processing.
+        // An empty, inactive machine can retain the previous recipe's timer. Only
+        // admit a new attempt for a known input rule. The native loader owns the
+        // replacement timer, so a rejected batch leaves the saved state untouched.
+        return !machine.showNextIndex.Value && machine is not WoodChipper { depositedItem.Value: not null }
+            && AcceptsInput(machine, previousRecipeOnly: true);
+    }
 
     private static bool Allowed(Item item, Rule pull, Rule send) =>
         pull.Accepts(item.QualifiedItemId) && send.Accepts(item.QualifiedItemId);
@@ -393,6 +420,10 @@ internal static class Production
             if (source is WoodChipper chipper) chipper.depositedItem.Value = null;
             source.readyForHarvest.Value = false;
             source.showNextIndex.Value = false;
+            // Final delivery proves this batch ended even if a previous partial
+            // delivery retired the rule ID. Native restart may set a fresh timer.
+            if (source.MinutesUntilReady > 0 && source is not CrabPot && CanLoad(source))
+                source.MinutesUntilReady = 0;
             if (source is CrabPot pot)
             {
                 pot.bait.Value = null;

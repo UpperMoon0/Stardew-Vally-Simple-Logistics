@@ -249,6 +249,31 @@ internal static class NetworkTests
         check("alternative Pull skips rejected stack", a.Received == "(O)390" && b.Items.Count == 1
             && b.Items[0].QualifiedItemId == "(O)388" && paths.Single().Count == 3);
 
+        var stale = new Placed { QualifiedItemId = "(BC)114", MinutesUntilReady = 30 };
+        stale.lastInputItem.Value = new Placed { QualifiedItemId = "(O)388" };
+        stale.lastOutputRuleId.Value = "Default";
+        check("empty dark kiln accepts wood despite stale timer", Production.Idle(stale));
+        stale.heldObject.Value = new Placed { QualifiedItemId = "(O)382" };
+        check("kiln processing coal remains busy", !Production.Idle(stale));
+        stale.heldObject.Value = null;
+        stale.showNextIndex.Value = true;
+        check("lit kiln remains busy", !Production.Idle(stale));
+        stale.showNextIndex.Value = false;
+        stale.readyForHarvest.Value = true;
+        check("ready kiln remains busy", !Production.Idle(stale));
+        stale.readyForHarvest.Value = false;
+        stale.lastOutputRuleId.Value = "Custom";
+        check("custom kiln recipe timer is respected", !Production.Idle(stale));
+        stale.lastOutputRuleId.Value = "Default";
+        stale.QualifiedItemId = "(BC)13";
+        check("unknown furnace recipe stays busy", !Production.Idle(stale));
+        stale.lastOutputRuleId.Value = "Default_CopperOre";
+        check("mismatched input stays busy", !Production.Idle(stale));
+        stale.lastInputItem.Value = new Placed { QualifiedItemId = "(O)378" };
+        check("furnace accepts a fresh batch without mutating its timer", Production.Idle(stale) && stale.MinutesUntilReady == 30);
+        stale.lastInputItem.Value = null;
+        check("no previous input keeps timer", !Production.Idle(stale));
+
         var chipper = new WoodChipper { QualifiedItemId = "(BC)211" };
         var kiln = new Placed { QualifiedItemId = "(BC)114", Cost = 10 };
         var wood = new Placed { QualifiedItemId = "(O)388", Stack = 20 };
@@ -256,15 +281,18 @@ internal static class NetworkTests
         chipper.depositedItem.Value = new Placed();
         chipper.readyForHarvest.Value = true;
         check("invalid machine input untouched", !Production.TryMove(chipper,kiln) && wood.Stack == 20);
+        chipper.MinutesUntilReady = 50;
+        chipper.lastInputItem.Value = new Placed { QualifiedItemId = "(O)709" };
+        chipper.lastOutputRuleId.Value = "Default";
         kiln.LoadSucceeds = true;
         kiln.MinutesUntilReady = 1;
         check("busy target preserves product", !Production.TryMove(chipper,kiln) && wood.Stack == 20);
         kiln.MinutesUntilReady = 0;
         check("handoff respects filter", !Production.TryMove(chipper,kiln,copper,default) && wood.Stack == 20);
         check("partial handoff leaves original stack ready", Production.TryMove(chipper,kiln) && wood.Stack == 10
-            && ReferenceEquals(wood,chipper.heldObject.Value) && chipper.readyForHarvest.Value && chipper.depositedItem.Value != null);
+            && ReferenceEquals(wood,chipper.heldObject.Value) && chipper.readyForHarvest.Value && chipper.MinutesUntilReady == 50 && chipper.depositedItem.Value != null);
         check("final handoff resets source", Production.TryMove(chipper,kiln) && chipper.heldObject.Value == null
-            && !chipper.readyForHarvest.Value && chipper.Reset && chipper.depositedItem.Value == null);
+            && !chipper.readyForHarvest.Value && chipper.Reset && chipper.MinutesUntilReady == 0 && chipper.depositedItem.Value == null);
         check("empty machine cannot duplicate", !Production.TryMove(chipper,kiln));
         Clear();
         tiles[new(0,0)] = start;
