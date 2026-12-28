@@ -63,6 +63,15 @@ internal static class MarkerChecks
                     && high.Exit - high.Bend == across * Vector2.Dot(bank, across));
             }
         }
+        foreach (int shift in new[] { -42, -32, 32, 42 })
+        foreach (var axis in new[] { Vector2.UnitX, Vector2.UnitY })
+        {
+            var (a, b) = PipeArt.CrossSleeve(Vector2.Zero, axis * shift);
+            check($"jog covers both inner outlines {axis} {shift}",
+                a == axis * (12 * Math.Sign(shift)) && b == axis * shift - a);
+        }
+        foreach (int top in new[] { -48, -40, -32, -24, 0 })
+            check($"opposite heads clear south collar at {top}", PipeArt.NorthOffset(-4, top) + 20 <= 48 + top);
         var building = new FarmPort { Anchor = new Vector2(3, 4) };
         var edges = new[] { (Vector2.Zero, Ports.Shut.Set(Side.East, Port.Pull)),
             (new Vector2(0,1), Ports.Shut.Set(Side.East, Port.Both)) };

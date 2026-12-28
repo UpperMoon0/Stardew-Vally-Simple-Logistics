@@ -491,16 +491,16 @@ public sealed class ModEntry : Mod
                         PipeArt.Straight(vertical ? Side.South : Side.East), Color.White * __3,
                         0f, Vector2.Zero, scale, SpriteEffects.None, layer);
                 }
-                var axis = Vector2.Normalize(potTile - tile);
+                var axis = PipeArt.Direction(side);
                 if (bend == exit)
                     Sleeve(start, rim, depth);
                 else
                 {
-                    // Overlap the half-width of each sleeve at the two elbows.
-                    var across = Vector2.Normalize(exit - bend);
-                    Sleeve(bend - across * 16, exit + across * 16, depth);
-                    Sleeve(start, bend + axis * 16, depth + .000001f);
-                    Sleeve(exit - axis * 16, rim, depth + .000001f);
+                    Sleeve(start, bend + axis * 16, depth);
+                    Sleeve(exit - axis * 16, rim, depth);
+                    // Join the copper interiors over both 4px inner outlines.
+                    var (a, b) = PipeArt.CrossSleeve(bend, exit);
+                    Sleeve(a, b, depth + .000001f);
                 }
                 if (marker.HasValue)
                 {
@@ -522,6 +522,16 @@ public sealed class ModEntry : Mod
                 __0.Draw(sheet, tube, PipeArt.Straight(side), Color.White * __3,
                     0f, Vector2.Zero, SpriteEffects.None, depth);
             }
+            // Tall lids cut through the curve of a two-way elbow. Carry the
+            // incoming lane straight to the collar before the lid hides it.
+            if (side == Side.South && profile.Top <= -32 && !visible.Bridge
+                && visible.North == Port.Closed && (visible.West == Port.Closed) != (visible.East == Port.Closed))
+            {
+                var neck = new Rectangle((int)position.X + (visible.West == Port.Closed ? 32 : 0),
+                    (int)position.Y - 4, 32, 64);
+                __0.Draw(sheet, neck, PipeArt.Straight(Side.East), Color.White * __3,
+                    0f, Vector2.Zero, SpriteEffects.None, depth + .000001f);
+            }
             if (!marker.HasValue || mode == Port.Auto && !Production.CanLoad(target)) continue;
             if (mode is Port.Pull or Port.Both && target is FarmPort building
                 && map.Outlets.TryGetValue(building.Anchor, out var outlet) && building.Outlet is { } output)
@@ -532,6 +542,8 @@ public sealed class ModEntry : Mod
                     Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
                 continue;
             }
+            if (side == Side.North && visible.South is Port.Pull or Port.Both && cover is not null && !IsPipe(cover))
+                offset.Y = PipeArt.NorthOffset(offset.Y, StationArt.For(cover).Top);
             // The animated lid must occlude the last row of its own fitting.
             // Other markers still need to clear unrelated sprites below them.
             float frontDepth = side == Side.South && target is Chest && profile.Top > -48 && location.Objects.ContainsKey(adjacent)

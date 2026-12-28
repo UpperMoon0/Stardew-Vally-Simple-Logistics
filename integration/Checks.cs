@@ -60,7 +60,7 @@ public sealed class Checks : Mod
                 stub.modData["NsTut.Automation/Rules"] = rules;
                 stub.modData["NsTut.Automation/ReceiveRules"] = rules;
                 stub.modData["NsTut.Automation/Ports"] = new string(sides);
-                if (id == "(BC)130" && side == 2)
+                if (id is "(BC)130" or "(BC)BigChest" && side == 2)
                 {
                     // Turn west immediately above the lid as on a shoreline network.
                     sides[4] = '1';
@@ -112,6 +112,10 @@ public sealed class Checks : Mod
             var edge = centers[i] * 64 + new Vector2(32) - direction * 32;
             if (stations[i] is "(BC)130" or "(BC)232" or "(BC)BigChest" or "(BC)BigStoneChest" && direction == Vector2.UnitY)
             {
+                if (stations[i] == "(BC)BigChest")
+                    for (int x = -32; x < 0; x++)
+                        Require(pixels[((int)edge.Y - 46) * image.Width + (int)edge.X + x].A > 0,
+                            "Disconnected Big Chest elbow");
                 for (int y = -64; y < 8; y++)
                 for (int x = -16; x < 16; x++)
                 {

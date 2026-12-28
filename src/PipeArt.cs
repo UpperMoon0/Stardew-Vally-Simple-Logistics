@@ -94,6 +94,15 @@ internal static class PipeArt
         return (start, bend, bend + cross, start + axis * length + cross);
     }
 
+    internal static (Vector2 From, Vector2 To) CrossSleeve(Vector2 bend, Vector2 exit)
+    {
+        var inset = Vector2.Normalize(exit - bend) * Math.Min(12f, Vector2.Distance(bend, exit) / 2);
+        return (bend + inset, exit - inset);
+    }
+
+    // Reserve 16px for a south collar and 20px for the north arrow.
+    internal static float NorthOffset(float offset, int southTop) => Math.Min(offset, 64 + southTop - 16 - 20);
+
     // Spare atlas cell following the twelve directional markers.
     private static readonly Rectangle Fitting = new(13 * 16, 64, 8, 4);
     private static readonly Rectangle DualFitting = new(14 * 16, 64, 8, 4);
@@ -252,7 +261,7 @@ internal static class PipeArt
         }
     }
 
-    private static Vector2 Direction(Side side)
+    internal static Vector2 Direction(Side side)
     {
         var (x, y) = Pipe.Offset(side);
         return new Vector2(x, y);
