@@ -72,6 +72,9 @@ internal static class MarkerChecks
         }
         foreach (int top in new[] { -48, -40, -32, -24, 0 })
             check($"opposite heads clear south collar at {top}", PipeArt.NorthOffset(-4, top) + 20 <= 48 + top);
+        check("hovered receive and missing source reserve separate space",
+            PipeArt.HasSouthFitting(Port.Auto, true) && !PipeArt.HasSouthFitting(Port.Auto, false)
+            && PipeArt.NorthOffset(0, -40) + 20 <= 8);
         var building = new FarmPort { Anchor = new Vector2(3, 4) };
         var edges = new[] { (Vector2.Zero, Ports.Shut.Set(Side.East, Port.Pull)),
             (new Vector2(0,1), Ports.Shut.Set(Side.East, Port.Both)) };

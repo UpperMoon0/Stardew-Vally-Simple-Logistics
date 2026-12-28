@@ -100,6 +100,8 @@ internal static class PipeArt
         return (bend + inset, exit - inset);
     }
 
+    internal static bool HasSouthFitting(Port mode, bool hover) => Marker(Side.South, mode, 0, hover).HasValue;
+
     // Reserve 16px for a south collar and 20px for the north arrow.
     internal static float NorthOffset(float offset, int southTop) => Math.Min(offset, 64 + southTop - 16 - 20);
 

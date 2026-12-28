@@ -458,6 +458,8 @@ public sealed class ModEntry : Mod
         if (location.Objects.TryGetValue(below, out var cover) && cover.bigCraftable.Value && !IsPipe(cover))
             markerFloor = Math.Max(markerFloor, StationArt.Front(below, cover.IsTapper()));
         bool hover = Context.IsPlayerFree && Game1.currentCursorTile == tile;
+        int southTop = cover is not null && !IsPipe(cover) && PipeArt.HasSouthFitting(visible.South, hover)
+            && (visible.South != Port.Auto || Production.CanLoad(cover)) ? StationArt.For(cover).Top : 0;
         var shape = PipeArt.Shape(visible);
         __0.Draw(sheet, position, shape, Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, depth);
         map.MissingPulls.TryGetValue(tile, out int missing);
@@ -469,8 +471,11 @@ public sealed class ModEntry : Mod
             if (mode == Port.Closed)
             {
                 if (marker.HasValue)
-                    __0.Draw(sheet, position, marker.Value, Color.White * __3, 0f, Vector2.Zero,
+                {
+                    var warning = side == Side.North ? new Vector2(0, PipeArt.NorthOffset(0, southTop)) : Vector2.Zero;
+                    __0.Draw(sheet, position + warning, marker.Value, Color.White * __3, 0f, Vector2.Zero,
                         4f, SpriteEffects.None, markerFloor);
+                }
                 continue;
             }
             if (map.Extensions.TryGetValue((tile,side), out var potTile)
@@ -542,8 +547,7 @@ public sealed class ModEntry : Mod
                     Color.White * __3, 0f, Vector2.Zero, 4f, SpriteEffects.None, ((output.Y + 1) * 64 + 2) / 10000f);
                 continue;
             }
-            if (side == Side.North && visible.South is Port.Pull or Port.Both && cover is not null && !IsPipe(cover))
-                offset.Y = PipeArt.NorthOffset(offset.Y, StationArt.For(cover).Top);
+            if (side == Side.North) offset.Y = PipeArt.NorthOffset(offset.Y, southTop);
             // The animated lid must occlude the last row of its own fitting.
             // Other markers still need to clear unrelated sprites below them.
             float frontDepth = side == Side.South && target is Chest && profile.Top > -48 && location.Objects.ContainsKey(adjacent)
