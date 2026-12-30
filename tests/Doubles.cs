@@ -21,7 +21,7 @@ namespace StardewValley
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
-        public int Cost = 1, Fuel;
+        public int Cost = 1, Fuel, DiagnosticCost;
         public bool PoolGrades, PreferHighGrades;
         public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
@@ -143,8 +143,9 @@ namespace NsTut.Automation
         {
             if (item.Stack >= machine.Cost) return machine.Cost;
             var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
-            if (matching.Any(candidate => candidate.Stack >= machine.Cost) || matching.Sum(candidate => (long)candidate.Stack) < machine.Cost) return 0;
-            return (int)Math.Max(0,machine.Cost - matching.Where(candidate => !ReferenceEquals(candidate,item)).Sum(candidate => (long)candidate.Stack));
+            int diagnostic = machine.DiagnosticCost > 0 ? Math.Min(machine.DiagnosticCost,machine.Cost) : machine.Cost;
+            if (matching.Any(candidate => candidate.Stack >= diagnostic) || matching.Sum(candidate => (long)candidate.Stack) < diagnostic) return 0;
+            return (int)Math.Max(0,diagnostic - matching.Where(candidate => !ReferenceEquals(candidate,item)).Sum(candidate => (long)candidate.Stack));
         }
         public static int Restarts;
         public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;

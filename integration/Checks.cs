@@ -261,6 +261,41 @@ public sealed class Checks : Mod
         finally { data[id] = prior; }
     }
 
+    private static void CheckPooledDiagnostic(Type nativeStation)
+    {
+        var room = new GameLocation();
+        var machine = ItemRegistry.Create<Obj>("(BC)13");
+        room.Objects.Add(Vector2.UnitX,machine);
+        var data = DataLoader.Machines(Game1.content);
+        var id = machine.QualifiedItemId;
+        var prior = data[id];
+        MachineOutputRule Rule(string ruleId, string primary, int count, string? message = null) => new()
+        {
+            Id=ruleId, InvalidCountMessage=message, Triggers=new() { new() {
+                Trigger=MachineOutputTrigger.ItemPlacedInMachine, RequiredItemId=primary, RequiredCount=count } },
+            OutputItem=new() { new() { ItemId="(O)334" } }
+        };
+        try
+        {
+            var normal = ItemRegistry.Create("(O)378",2,0);
+            var gold = ItemRegistry.Create("(O)378",4,2);
+            var narrow = Rule("Actual", "(O)378", 4);
+            var diagnostic = Rule("Diagnostic", "378", 5,"Requires five copper");
+            var fixture = new MachineData { OutputRules = new() { narrow, diagnostic } };
+            data[id] = fixture;
+            Require(!MachineDataUtility.TryGetMachineOutputRule(machine, fixture, MachineOutputTrigger.ItemPlacedInMachine,
+                normal, Game1.player, room, out _,out _,out _,out var shortTrigger) && shortTrigger?.RequiredCount == 5,
+                "Vanilla diagnostic prefers larger required count with message");
+            var cost = nativeStation.GetMethod("PrimaryCost", BindingFlags.Static | BindingFlags.NonPublic)!;
+            int Budget(params Item[] items) => (int)cost.Invoke(null,new object[] { machine,items[0],items })!;
+            Require(Budget(normal,gold)==0,"Diagnostic cannot sponsor unused private owner in lower-cost recipe");
+            fixture.OutputRules.Remove(narrow);
+            fixture.OutputRules.Add(Rule("Unrelated", "(O)388", 1));
+            gold.Stack = 3;
+            Require(Budget(normal,gold)==2,"Unique applicable pooled threshold retains guaranteed owner budget");
+        }
+        finally { data[id] = prior; }
+    }
     private static void Run()
     {
         var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");
@@ -284,6 +319,7 @@ public sealed class Checks : Mod
         var box = new Chest(true);
         room.Objects.Add(new(1,1),box);
         CheckRecalculatedProduct(ModType("NativeStation"));
+        CheckPooledDiagnostic(ModType("NativeStation"));
         Require(pipe.isPassable() && !box.isPassable() && !furnace.isPassable(), "Collision patch");
         Require(Game1.content.Load<Texture2D>("Mods/NsTut.Automation/Pipe").Width == 256
             && Game1.content.Load<Dictionary<string,string>>("Data/CraftingRecipes").ContainsKey(pipeId), "Assets");

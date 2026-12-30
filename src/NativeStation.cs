@@ -42,16 +42,32 @@ internal static class NativeStation
         // staged inventory can supply that full count; the machine itself still
         // owns consumption and may reject the batch.
         if (shortTrigger is null || shortTrigger.RequiredCount <= 0) return 0;
+        // The count-ignoring result is diagnostic (InvalidCountMessage can
+        // prefer a later rule), not proof of the recipe a custom loader will
+        // consume. Bound sponsorship by every potentially applicable trigger
+        // for this item ID. Deliberately ignore tags/conditions here: treating
+        // additional rules as possible can only reduce private sponsorship.
+        int minimum = shortTrigger.RequiredCount;
+        if (data.OutputRules != null)
+            foreach (var rule in data.OutputRules)
+            {
+                if (rule.Triggers == null) continue;
+                foreach (var candidate in rule.Triggers)
+                    if ((candidate.Trigger & MachineOutputTrigger.ItemPlacedInMachine) != 0
+                        && (string.IsNullOrEmpty(candidate.RequiredItemId) || candidate.RequiredItemId == item.QualifiedItemId
+                            || candidate.RequiredItemId == item.ItemId)) minimum = Math.Min(minimum, candidate.RequiredCount);
+            }
+        if (minimum <= 0) return 0;
         var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
         // A custom loader may prefer a different complete stack and never
         // debit this private fuel owner's primary. Only offer the fallback
         // when all matching stacks are short, so pooling is necessary.
-        if (matching.Any(candidate => candidate.Stack >= shortTrigger.RequiredCount)
-            || matching.Sum(candidate => (long)candidate.Stack) < shortTrigger.RequiredCount) return 0;
+        if (matching.Any(candidate => candidate.Stack >= minimum)
+            || matching.Sum(candidate => (long)candidate.Stack) < minimum) return 0;
         // A custom machine can prefer a different mixture of grades. Only
         // sponsor as many private owners as this staged grade must contribute.
         long other = matching.Where(candidate => !ReferenceEquals(candidate, item)).Sum(candidate => (long)candidate.Stack);
-        return (int)Math.Max(0, shortTrigger.RequiredCount - other);
+        return (int)Math.Max(0, minimum - other);
     }
     internal static void Restart(Placed machine, Placed product)
     {

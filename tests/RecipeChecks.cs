@@ -133,6 +133,17 @@ internal static class RecipeChecks
         check("pooled fallback cannot sponsor more owners than guaranteed grade consumption", Left(donorA)==3
             && Left(donorB)==3 && Left(otherGrade)==4 && needsTwoFuel.Loaded==null);
 
+        var misleadingDonor = (Chest)Source(false,copper,2);
+        misleadingDonor.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var alternative = (Chest)Source(false,copper,4,2);
+        var misleading = Furnace();
+        misleading.Cost = 4;
+        misleading.DiagnosticCost = 5; // later rule has InvalidCountMessage
+        misleading.PoolGrades = true;
+        Line(strictFilter,misleadingDonor,alternative,misleading).Run(new(),null);
+        check("larger diagnostic count cannot authorize a lower-cost alternative's private fuel", Left(misleadingDonor)==3
+            && Left(alternative)==4 && misleading.Loaded==null);
+
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);
         var heavy = new Machine { QualifiedItemId = "(BC)HeavyFurnace", Cost = 25, Fuel = 3, LoadSucceeds = true };
