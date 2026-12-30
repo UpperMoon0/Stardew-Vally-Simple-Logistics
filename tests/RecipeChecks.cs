@@ -24,7 +24,7 @@ internal static class RecipeChecks
             result.readyForHarvest.Value = true;
             return result;
         }
-        static int Left(Machine source) => source is Chest box ? box.Items.Sum(i => i.Stack)
+        static int Left(Machine source) => source is Chest box ? box.Items.Sum(i => i?.Stack ?? 0)
             : source.heldObject.Value?.Stack ?? 0;
         static Machine Furnace() => new() { QualifiedItemId = "(BC)13", Cost = 5, Fuel = 1, LoadSucceeds = true };
         var join = new Ports().Set(Side.North, Port.Pull).Set(Side.West, Port.Pull);
@@ -143,6 +143,29 @@ internal static class RecipeChecks
         Line(strictFilter,misleadingDonor,alternative,misleading).Run(new(),null);
         check("larger diagnostic count cannot authorize a lower-cost alternative's private fuel", Left(misleadingDonor)==3
             && Left(alternative)==4 && misleading.Loaded==null);
+
+        var firstCompleteDonor = (Chest)Source(false,copper,1);
+        firstCompleteDonor.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var completesNormal = (Chest)Source(false,copper,4);
+        var completeGold = (Chest)Source(false,copper,5,2);
+        var prefersCompleteGold = Furnace();
+        prefersCompleteGold.PoolGrades = true;
+        prefersCompleteGold.PreferHighGrades = true;
+        Line(strictFilter.Set(Side.South,Port.Pull),firstCompleteDonor,completesNormal,prefersCompleteGold,completeGold).Run(new(),null);
+        check("complete local primary cannot donate filtered fuel to a different complete grade", Left(firstCompleteDonor)==0
+            && Left(completesNormal)==0 && Left(completeGold)==5 && prefersCompleteGold.Loaded==copper);
+
+        var unrelated = (Chest)Source(false,wood,1);
+        var afterEmpty = (Chest)Source(false,copper,2);
+        afterEmpty.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var afterEmptyGold = (Chest)Source(false,copper,3,2);
+        var leavesEmpty = Furnace();
+        leavesEmpty.PoolGrades = true;
+        leavesEmpty.AppendEmptyOnReject = true;
+        var mixedFilter = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{wood,copper})) };
+        Line(mixedFilter.Set(Side.South,Port.Pull),unrelated,afterEmpty,leavesEmpty,afterEmptyGold).Run(new(),null);
+        check("rejected custom load empty slot does not break later pooled private fuel", Left(unrelated)==1
+            && Left(afterEmpty)==0 && Left(afterEmptyGold)==0 && leavesEmpty.Loaded==copper);
 
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);

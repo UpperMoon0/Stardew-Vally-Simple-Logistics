@@ -287,15 +287,17 @@ public sealed class Checks : Mod
                 normal, Game1.player, room, out _,out _,out _,out var shortTrigger) && shortTrigger?.RequiredCount == 5,
                 "Vanilla diagnostic prefers larger required count with message");
             var cost = nativeStation.GetMethod("PrimaryCost", BindingFlags.Static | BindingFlags.NonPublic)!;
-            int Budget(params Item[] items) => (int)cost.Invoke(null,new object[] { machine,items[0],items })!;
+            int Budget(params Item[] items) => (int)cost.Invoke(null,new object?[] { machine,items[0],items,false })!;
             Require(Budget(normal,gold)==0,"Diagnostic cannot sponsor unused private owner in lower-cost recipe");
             fixture.OutputRules.Remove(narrow);
             fixture.OutputRules.Add(Rule("Unrelated", "(O)388", 1));
             gold.Stack = 3;
             Require(Budget(normal,gold)==2,"Unique applicable pooled threshold retains guaranteed owner budget");
+            Require(Budget(normal,null!,gold)==2,"Empty staged slot retains the same native pooled budget");
         }
         finally { data[id] = prior; }
     }
+
     private static void Run()
     {
         var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");

@@ -31,12 +31,17 @@ internal static class NativeStation
         return projected;
     }
 
-    internal static int PrimaryCost(Placed machine, Item item, IEnumerable<Item> staged)
+    internal static int PrimaryCost(Placed machine, Item item, IEnumerable<Item> staged, out bool complete)
     {
+        complete = false;
         if (machine.GetMachineData() is not { } data) return 0;
         if (MachineDataUtility.TryGetMachineOutputRule(machine, data,
             MachineOutputTrigger.ItemPlacedInMachine, item, Game1.player, machine.Location,
-            out _, out var trigger, out _, out var shortTrigger)) return trigger.RequiredCount;
+            out _, out var trigger, out _, out var shortTrigger))
+        {
+            complete = true;
+            return trigger.RequiredCount;
+        }
         // Some modded machines pool equivalent inputs across quality stars.
         // Get the actual native matching trigger ignoring count only when the
         // staged inventory can supply that full count; the machine itself still
@@ -54,11 +59,11 @@ internal static class NativeStation
                 if (rule.Triggers == null) continue;
                 foreach (var candidate in rule.Triggers)
                     if ((candidate.Trigger & MachineOutputTrigger.ItemPlacedInMachine) != 0
-                        && (string.IsNullOrEmpty(candidate.RequiredItemId) || candidate.RequiredItemId == item.QualifiedItemId
-                            || candidate.RequiredItemId == item.ItemId)) minimum = Math.Min(minimum, candidate.RequiredCount);
+                        && (string.IsNullOrEmpty(candidate.RequiredItemId) || string.Equals(candidate.RequiredItemId, item.QualifiedItemId, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(candidate.RequiredItemId, item.ItemId, StringComparison.OrdinalIgnoreCase))) minimum = Math.Min(minimum, candidate.RequiredCount);
             }
         if (minimum <= 0) return 0;
-        var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
+        var matching = staged.Where(candidate => candidate is { Stack: > 0 } && candidate.QualifiedItemId == item.QualifiedItemId).ToArray();
         // A custom loader may prefer a different complete stack and never
         // debit this private fuel owner's primary. Only offer the fallback
         // when all matching stacks are short, so pooling is necessary.
