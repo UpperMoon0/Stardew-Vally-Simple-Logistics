@@ -281,7 +281,7 @@ internal static class Production
                     bool filtered = !seen.Contains(item);
                     if (filtered && !reserved)
                     {
-                        budget ??= NativeStation.PrimaryCost(target, primary);
+                        budget ??= NativeStation.PrimaryCost(target, primary, Items);
                         if (budget <= 0) continue;
                         budget--;
                         reserved = true;

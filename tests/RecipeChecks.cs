@@ -78,6 +78,37 @@ internal static class RecipeChecks
                 Left(high) == 0 && Left(low) == 7 && low.Items.Single().QualifiedItemId == copper);
         }
 
+        // A custom machine can pool a cut across quality stars; the native
+        // descriptor still reports its matching RequiredCount for each input.
+        foreach (bool reverse in new[] { false, true })
+        {
+            var normal = (Chest)Source(false,copper,2);
+            var gold = (Chest)Source(false,copper,3,2);
+            gold.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+            var mixed = Furnace();
+            mixed.PoolGrades = true;
+            var filtered = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{copper})) };
+            Line(filtered, reverse ? gold : normal, reverse ? normal : gold, mixed).Run(new(),null);
+            check($"pooled mixed-quality primary can use its own filtered fuel {reverse}", Left(normal)==0 && Left(gold)==0 && mixed.Loaded==copper);
+        }
+
+        var rejectedNormal = (Chest)Source(false,copper,2);
+        var rejectedGold = (Chest)Source(false,copper,3,2);
+        rejectedGold.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var strict = Furnace();
+        var strictFilter = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{copper})) };
+        Line(strictFilter,rejectedNormal,rejectedGold,strict).Run(new(),null);
+        check("vanilla still rejects mixed qualities without debiting private fuel", Left(rejectedNormal)==2 && Left(rejectedGold)==4 && strict.Loaded==null);
+
+        var unusedPartial = (Chest)Source(false,copper,2);
+        unusedPartial.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var fullOtherGrade = (Chest)Source(false,copper,5,2);
+        var selectsComplete = Furnace();
+        selectsComplete.PoolGrades = true;
+        Line(strictFilter,unusedPartial,fullOtherGrade,selectsComplete).Run(new(),null);
+        check("complete alternative grade does not take unused short owner's private fuel", Left(unusedPartial)==3
+            && Left(fullOtherGrade)==5 && selectsComplete.Loaded==null);
+
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);
         var heavy = new Machine { QualifiedItemId = "(BC)HeavyFurnace", Cost = 25, Fuel = 3, LoadSucceeds = true };

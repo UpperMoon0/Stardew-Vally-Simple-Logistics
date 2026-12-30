@@ -31,14 +31,24 @@ internal static class NativeStation
         return projected;
     }
 
-    internal static int PrimaryCost(Placed machine, Item item)
+    internal static int PrimaryCost(Placed machine, Item item, IEnumerable<Item> staged)
     {
-        var data = machine.GetMachineData();
-        return data != null && MachineDataUtility.TryGetMachineOutputRule(machine, data,
+        if (machine.GetMachineData() is not { } data) return 0;
+        if (MachineDataUtility.TryGetMachineOutputRule(machine, data,
             MachineOutputTrigger.ItemPlacedInMachine, item, Game1.player, machine.Location,
-            out _, out var trigger, out _, out _) ? trigger.RequiredCount : 0;
+            out _, out var trigger, out _, out var shortTrigger)) return trigger.RequiredCount;
+        // Some modded machines pool equivalent inputs across quality stars.
+        // Get the actual native matching trigger ignoring count only when the
+        // staged inventory can supply that full count; the machine itself still
+        // owns consumption and may reject the batch.
+        if (shortTrigger is null || shortTrigger.RequiredCount <= 0) return 0;
+        var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
+        // A custom loader may prefer a different complete stack and never
+        // debit this private fuel owner's primary. Only offer the fallback
+        // when all matching stacks are short, so pooling is necessary.
+        return matching.All(candidate => candidate.Stack < shortTrigger.RequiredCount)
+            && matching.Sum(candidate => (long)candidate.Stack) >= shortTrigger.RequiredCount ? shortTrigger.RequiredCount : 0;
     }
-
     internal static void Restart(Placed machine, Placed product)
     {
         if (machine.Location is not { } location || machine.GetMachineData() is not { } data) return;

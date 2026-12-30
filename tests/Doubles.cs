@@ -22,6 +22,7 @@ namespace StardewValley
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
         public int Cost = 1, Fuel;
+        public bool PoolGrades;
         public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
         public bool AttemptAutoLoad(Inventory items, object farmer)
@@ -36,12 +37,21 @@ namespace StardewValley
 
         private bool Load(Inventory items, Item item)
         {
-            if (!LoadSucceeds || item.Stack < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382")) return false;
+            var primary = PoolGrades ? items.Where(i => i.QualifiedItemId == item.QualifiedItemId).ToArray() : new[] { item };
+            if (PoolGrades && primary.FirstOrDefault(i => i.Stack >= Cost) is { } complete) primary = new[] { complete };
+            if (!LoadSucceeds || primary.Sum(i => i.Stack) < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382")) return false;
             var coal = items.FirstOrDefault(i => i != item && i.QualifiedItemId == "(O)382");
             if (Fuel > 0 && (coal == null || coal.Stack < Fuel)) return false;
             Loaded = item.QualifiedItemId;
-            item.Stack -= Cost;
-            if (item.Stack == 0) items.Remove(item);
+            int remaining = Cost;
+            foreach (var source in primary)
+            {
+                int take = Math.Min(source.Stack, remaining);
+                source.Stack -= take;
+                if (source.Stack == 0) items.Remove(source);
+                remaining -= take;
+                if (remaining == 0) break;
+            }
             if (Fuel > 0 && (coal!.Stack -= Fuel) == 0) items.Remove(coal);
             if (ThrowAfterConsumption) throw new InvalidOperationException("after consumption");
             return true;
@@ -128,7 +138,12 @@ namespace NsTut.Automation
         public static bool MenuOpen(StardewValley.Objects.Chest chest) => false;
         public static StardewValley.Object? Harvest(StardewValley.Object obj) =>
             obj.lastOutputRuleId.Value == "Recalculate" ? new StardewValley.Object { Stack = 2, QualifiedItemId = "(O)184" } : obj.heldObject.Value;
-        public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item) => machine.Cost;
+        public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item, IEnumerable<StardewValley.Item> staged)
+        {
+            if (item.Stack >= machine.Cost) return machine.Cost;
+            var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
+            return matching.All(candidate => candidate.Stack < machine.Cost) && matching.Sum(candidate => (long)candidate.Stack) >= machine.Cost ? machine.Cost : 0;
+        }
         public static int Restarts;
         public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;
     }
