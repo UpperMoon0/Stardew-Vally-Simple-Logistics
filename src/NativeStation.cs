@@ -22,7 +22,13 @@ internal static class NativeStation
         if (rule?.RecalculateOnCollect != true) return original;
         var input = machine.lastInputItem.Value;
         var output = MachineDataUtility.GetOutputData(machine, data, rule, input, Game1.player, machine.Location);
-        return MachineDataUtility.GetOutputItem(machine, output, input, Game1.player, true, out _) as Placed ?? original;
+        if (MachineDataUtility.GetOutputItem(machine, output, input, Game1.player, true, out _) is not Placed projected || ReferenceEquals(projected, original))
+            return original;
+        // Match Object.OutputMachine's heldObjectOnly collection path, while
+        // keeping rejected routes non-mutating.
+        projected.FixQuality();
+        projected.FixStackSize();
+        return projected;
     }
 
     internal static int PrimaryCost(Placed machine, Item item)

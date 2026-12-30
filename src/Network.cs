@@ -282,6 +282,7 @@ internal sealed class Network
             // The two lids of a Junimo Chest route point into one global
             // inventory. Keep each physical lane, but schedule one source.
             var inventories = new Dictionary<object, End>(ReferenceEqualityComparer.Instance);
+            var aliases = new Dictionary<Vector2, HashSet<Vector2>>();
             void ShareInventory(List<End> ends)
             {
                 for (int i = 0; i < ends.Count; i++)
@@ -289,7 +290,11 @@ internal sealed class Network
                     if (ends[i].Item is not Chest chest || !Production.Storage(chest)) continue;
                     var inventory = chest.GetItemsForPlayer();
                     if (inventories.TryGetValue(inventory, out var owner))
+                    {
+                        if (!aliases.TryGetValue(owner.Tile, out var tiles)) aliases[owner.Tile] = tiles = new();
+                        tiles.Add(ends[i].Tile);
                         ends[i] = ends[i] with { Tile = owner.Tile, Item = owner.Item };
+                    }
                     else inventories.Add(inventory, ends[i]);
                 }
             }
@@ -332,10 +337,14 @@ internal sealed class Network
                 if (target.Item is Chest { QualifiedItemId: "(BC)275" }) fedHoppers.Add(target.Tile);
                 else if (target.Item is not Chest) loading.Add(target.Tile);
             }
-            foreach (var endpoint in sources.Concat(targets).DistinctBy(e => e.Tile))
+            // Inventory change events carry the physical lid's tile, not our
+            // canonical scheduler identity. Every participating lid can wake it.
+            var watched = sources.Concat(targets).Select(e => e.Tile).ToHashSet();
+            foreach (var tile in watched.ToArray())
+                if (aliases.TryGetValue(tile, out var physical)) watched.UnionWith(physical);
+            foreach (var tile in watched)
             {
-                if (!watchers.TryGetValue(endpoint.Tile, out var list))
-                    watchers[endpoint.Tile] = list = new();
+                if (!watchers.TryGetValue(tile, out var list)) watchers[tile] = list = new();
                 list.Add(group);
             }
         }

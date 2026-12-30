@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Buildings;
+using StardewValley.GameData.Machines;
 using StardewValley.TerrainFeatures;
 using StardewValley.Locations;
 using StardewValley.Menus;
@@ -15,7 +16,8 @@ namespace LogisticsChecks;
 // Invoke the installed build through SMAPI, without loading a save or shipping test code.
 public sealed class Checks : Mod
 {
-    public override void Entry(IModHelper helper) =>
+    public override void Entry(IModHelper helper)
+    {
         helper.ConsoleCommands.Add("logistics_check", "Run at the title screen.", (_, _) =>
         {
             if (Context.IsWorldReady || Game1.activeClickableMenu is not TitleMenu)
@@ -26,6 +28,29 @@ public sealed class Checks : Mod
             Run();
             Monitor.Log("Logistics integration checks passed.", LogLevel.Info);
         });
+        // Optional automated entrypoint, only in an explicitly isolated test install.
+        if (File.Exists(Path.Combine(helper.DirectoryPath, "run-in-sandbox")))
+        {
+            bool ran = false;
+            helper.Events.GameLoop.UpdateTicked += (_, e) =>
+            {
+                if (ran || e.Ticks < 130 || Context.IsWorldReady || Game1.activeClickableMenu is not TitleMenu)
+                    return;
+                ran = true;
+                try
+                {
+                    Run();
+                    Monitor.Log("Logistics integration checks passed.", LogLevel.Info);
+                }
+                catch (Exception ex)
+                {
+                    Monitor.Log("Logistics integration checks failed: " + ex, LogLevel.Error);
+                    // SMAPI can return zero after catching a test exception; the explicit result is authoritative.
+                }
+                finally { Game1.game1.Exit(); }
+            };
+        }
+    }
 
     private static void Require(bool passed, string message)
     {
@@ -196,6 +221,46 @@ public sealed class Checks : Mod
         }
     }
 
+    public static Item OversizedCollection(Obj machine, Item? input, bool probe, MachineItemOutput output, Farmer player, out int? overrideMinutesUntilReady)
+    {
+        overrideMinutesUntilReady = null;
+        var item = ItemRegistry.Create<Obj>("(O)340");
+        item.Stack = 1200;
+        item.Quality = 3;
+        return item;
+    }
+
+    private static void CheckRecalculatedProduct(Type nativeStation)
+    {
+        var room = new GameLocation();
+        var machine = ItemRegistry.Create<Obj>("(BC)10");
+        room.Objects.Add(Vector2.UnitX, machine);
+        var data = DataLoader.Machines(Game1.content);
+        var id = machine.QualifiedItemId;
+        var prior = data[id];
+        var rule = new MachineOutputRule { Id = "LogisticsCheck", RecalculateOnCollect = true,
+            OutputItem = new() { new MachineItemOutput { OutputMethod = "LogisticsChecks.Checks, LogisticsChecks: OversizedCollection" } } };
+        var fixture = new MachineData { OutputRules = new() { rule } };
+        try
+        {
+            data[id] = fixture;
+            machine.heldObject.Value = ItemRegistry.Create<Obj>("(O)340");
+            machine.lastOutputRuleId.Value = rule.Id;
+            machine.readyForHarvest.Value = true;
+            var initial = machine.heldObject.Value;
+            var control = ItemRegistry.Create<Obj>(id);
+            Require(control.OutputMachine(fixture, rule, null, Game1.player, room, false, true), "Vanilla recalculation control");
+            var expected = control.heldObject.Value;
+            Require(expected != null && (expected.Stack != 1200 || expected.Quality != 3), "Native control must normalize malformed output");
+            var projection = (Obj?)nativeStation.GetMethod("Harvest", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new[] { machine });
+            Require(projection != null && projection.Stack == expected!.Stack && projection.Quality == expected.Quality,
+                $"Recalculated product matches vanilla normalization (actual {projection?.Stack}/{projection?.Quality}, expected {expected!.Stack}/{expected.Quality})");
+            Require(ReferenceEquals(initial, machine.heldObject.Value) && initial.Stack == 1 && machine.readyForHarvest.Value,
+                "Recalculation preview keeps original output untouched");
+        }
+        finally { data[id] = prior; }
+    }
+
     private static void Run()
     {
         var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "NsTut.Automation");
@@ -218,6 +283,7 @@ public sealed class Checks : Mod
         var furnace = Place(3,"13");
         var box = new Chest(true);
         room.Objects.Add(new(1,1),box);
+        CheckRecalculatedProduct(ModType("NativeStation"));
         Require(pipe.isPassable() && !box.isPassable() && !furnace.isPassable(), "Collision patch");
         Require(Game1.content.Load<Texture2D>("Mods/NsTut.Automation/Pipe").Width == 256
             && Game1.content.Load<Dictionary<string,string>>("Data/CraftingRecipes").ContainsKey(pipeId), "Assets");
