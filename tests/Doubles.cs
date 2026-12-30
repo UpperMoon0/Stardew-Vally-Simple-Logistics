@@ -21,7 +21,7 @@ namespace StardewValley
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
-        public int Cost = 1, Fuel, DiagnosticCost;
+        public int Cost = 1, Fuel, DiagnosticCost, DescriptorCost;
         public bool PoolGrades, PreferHighGrades, AppendEmptyOnReject;
         public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
@@ -145,8 +145,9 @@ namespace NsTut.Automation
             obj.lastOutputRuleId.Value == "Recalculate" ? new StardewValley.Object { Stack = 2, QualifiedItemId = "(O)184" } : obj.heldObject.Value;
         public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item, IEnumerable<StardewValley.Item> staged, out bool complete)
         {
-            complete = item.Stack >= machine.Cost;
-            if (complete) return machine.Cost;
+            int descriptor = machine.DescriptorCost > 0 ? machine.DescriptorCost : machine.Cost;
+            complete = item.Stack >= descriptor;
+            if (complete) return Math.Min(descriptor,machine.Cost);
             var matching = staged.Where(candidate => candidate is { Stack: > 0 } && candidate.QualifiedItemId == item.QualifiedItemId).ToArray();
             int diagnostic = machine.DiagnosticCost > 0 ? Math.Min(machine.DiagnosticCost,machine.Cost) : machine.Cost;
             if (matching.Any(candidate => candidate.Stack >= diagnostic) || matching.Sum(candidate => (long)candidate.Stack) < diagnostic) return 0;

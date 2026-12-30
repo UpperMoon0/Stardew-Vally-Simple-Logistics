@@ -167,6 +167,23 @@ internal static class RecipeChecks
         check("rejected custom load empty slot does not break later pooled private fuel", Left(unrelated)==1
             && Left(afterEmpty)==0 && Left(afterEmptyGold)==0 && leavesEmpty.Loaded==copper);
 
+        var ownerA = (Chest)Source(false,copper,1);
+        var ownerB = (Chest)Source(false,copper,1);
+        var ownerC = (Chest)Source(false,copper,1);
+        foreach(var owner in new[]{ownerA,ownerB,ownerC}) owner.Items.Add(new Item { QualifiedItemId=coal,Stack=1 });
+        var selectsSmallerRule = Furnace();
+        selectsSmallerRule.DescriptorCost = 3; // first matching native rule
+        selectsSmallerRule.Cost = 2; // alternate declared rule selected by custom loader
+        selectsSmallerRule.Fuel = 3;
+        selectsSmallerRule.PoolGrades = true;
+        var alternateRule = Line(strictFilter.Set(Side.South,Port.Pull),ownerA,ownerB,selectsSmallerRule,ownerC);
+        int alternatePulses = 0, alternateErrors = 0;
+        alternateRule.ReportFailure = (_,_) => alternateErrors++;
+        alternateRule.Run(new(),_ => alternatePulses++);
+        check("complete primary cannot sponsor more owners than another valid rule consumes", Left(ownerA)==2
+            && Left(ownerB)==2 && Left(ownerC)==2 && selectsSmallerRule.Loaded==null
+            && alternatePulses==0 && alternateErrors==0);
+
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);
         var heavy = new Machine { QualifiedItemId = "(BC)HeavyFurnace", Cost = 25, Fuel = 3, LoadSucceeds = true };

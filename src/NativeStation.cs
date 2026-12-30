@@ -35,24 +35,18 @@ internal static class NativeStation
     {
         complete = false;
         if (machine.GetMachineData() is not { } data) return 0;
-        if (MachineDataUtility.TryGetMachineOutputRule(machine, data,
+        complete = MachineDataUtility.TryGetMachineOutputRule(machine, data,
             MachineOutputTrigger.ItemPlacedInMachine, item, Game1.player, machine.Location,
-            out _, out var trigger, out _, out var shortTrigger))
-        {
-            complete = true;
-            return trigger.RequiredCount;
-        }
-        // Some modded machines pool equivalent inputs across quality stars.
-        // Get the actual native matching trigger ignoring count only when the
-        // staged inventory can supply that full count; the machine itself still
-        // owns consumption and may reject the batch.
-        if (shortTrigger is null || shortTrigger.RequiredCount <= 0) return 0;
-        // The count-ignoring result is diagnostic (InvalidCountMessage can
-        // prefer a later rule), not proof of the recipe a custom loader will
-        // consume. Bound sponsorship by every potentially applicable trigger
-        // for this item ID. Deliberately ignore tags/conditions here: treating
-        // additional rules as possible can only reduce private sponsorship.
-        int minimum = shortTrigger.RequiredCount;
+            out _, out var trigger, out _, out var shortTrigger);
+        var matched = complete ? trigger : shortTrigger;
+        if (matched is null || matched.RequiredCount <= 0) return 0;
+        // Native selection or a count-error diagnostic is not proof of the
+        // recipe a custom loader will consume (a diagnostic can also prefer a
+        // later rule with InvalidCountMessage). Bound every private-fuel
+        // attempt by all potentially applicable thresholds for this item ID.
+        // Ignore tags/conditions deliberately: that can only reduce private
+        // sponsorship when several rules might apply.
+        int minimum = matched.RequiredCount;
         if (data.OutputRules != null)
             foreach (var rule in data.OutputRules)
             {
@@ -63,6 +57,7 @@ internal static class NativeStation
                             || string.Equals(candidate.RequiredItemId, item.ItemId, StringComparison.OrdinalIgnoreCase))) minimum = Math.Min(minimum, candidate.RequiredCount);
             }
         if (minimum <= 0) return 0;
+        if (complete) return minimum;
         var matching = staged.Where(candidate => candidate is { Stack: > 0 } && candidate.QualifiedItemId == item.QualifiedItemId).ToArray();
         // A custom loader may prefer a different complete stack and never
         // debit this private fuel owner's primary. Only offer the fallback

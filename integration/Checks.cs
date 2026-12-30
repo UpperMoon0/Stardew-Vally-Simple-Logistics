@@ -294,6 +294,12 @@ public sealed class Checks : Mod
             gold.Stack = 3;
             Require(Budget(normal,gold)==2,"Unique applicable pooled threshold retains guaranteed owner budget");
             Require(Budget(normal,null!,gold)==2,"Empty staged slot retains the same native pooled budget");
+            normal.Stack = 5;
+            fixture.OutputRules.Add(Rule("SmallerAlternative", "378", 2));
+            Require(MachineDataUtility.TryGetMachineOutputRule(machine, fixture, MachineOutputTrigger.ItemPlacedInMachine,
+                normal, Game1.player, room, out _,out var completeTrigger,out _,out _) && completeTrigger?.RequiredCount == 5,
+                "Vanilla complete trigger chooses first matching rule");
+            Require(Budget(normal,gold)==2,"Complete private-fuel sponsorship respects every possible rule threshold");
         }
         finally { data[id] = prior; }
     }
