@@ -46,8 +46,12 @@ internal static class NativeStation
         // A custom loader may prefer a different complete stack and never
         // debit this private fuel owner's primary. Only offer the fallback
         // when all matching stacks are short, so pooling is necessary.
-        return matching.All(candidate => candidate.Stack < shortTrigger.RequiredCount)
-            && matching.Sum(candidate => (long)candidate.Stack) >= shortTrigger.RequiredCount ? shortTrigger.RequiredCount : 0;
+        if (matching.Any(candidate => candidate.Stack >= shortTrigger.RequiredCount)
+            || matching.Sum(candidate => (long)candidate.Stack) < shortTrigger.RequiredCount) return 0;
+        // A custom machine can prefer a different mixture of grades. Only
+        // sponsor as many private owners as this staged grade must contribute.
+        long other = matching.Where(candidate => !ReferenceEquals(candidate, item)).Sum(candidate => (long)candidate.Stack);
+        return (int)Math.Max(0, shortTrigger.RequiredCount - other);
     }
     internal static void Restart(Placed machine, Placed product)
     {

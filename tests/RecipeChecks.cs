@@ -109,6 +109,30 @@ internal static class RecipeChecks
         check("complete alternative grade does not take unused short owner's private fuel", Left(unusedPartial)==3
             && Left(fullOtherGrade)==5 && selectsComplete.Loaded==null);
 
+        var unusedLowest = (Chest)Source(false,copper,2);
+        unusedLowest.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var silver = (Chest)Source(false,copper,3,1);
+        var highest = (Chest)Source(false,copper,3,2);
+        var prefersHigher = Furnace();
+        prefersHigher.PoolGrades = true;
+        prefersHigher.PreferHighGrades = true;
+        Line(strictFilter.Set(Side.South,Port.Pull),unusedLowest,silver,prefersHigher,highest).Run(new(),null);
+        check("alternate partial grades cannot borrow unused grade's private fuel", Left(unusedLowest)==3
+            && Left(silver)==3 && Left(highest)==3 && prefersHigher.Loaded==null);
+
+        var donorA = (Chest)Source(false,copper,2);
+        var donorB = (Chest)Source(false,copper,2);
+        donorA.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        donorB.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var otherGrade = (Chest)Source(false,copper,4,1);
+        var needsTwoFuel = Furnace();
+        needsTwoFuel.PoolGrades = true;
+        needsTwoFuel.PreferHighGrades = true;
+        needsTwoFuel.Fuel = 2;
+        Line(strictFilter.Set(Side.South,Port.Pull),donorA,donorB,needsTwoFuel,otherGrade).Run(new(),null);
+        check("pooled fallback cannot sponsor more owners than guaranteed grade consumption", Left(donorA)==3
+            && Left(donorB)==3 && Left(otherGrade)==4 && needsTwoFuel.Loaded==null);
+
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);
         var heavy = new Machine { QualifiedItemId = "(BC)HeavyFurnace", Cost = 25, Fuel = 3, LoadSucceeds = true };

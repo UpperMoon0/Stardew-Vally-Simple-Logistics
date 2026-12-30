@@ -22,7 +22,7 @@ namespace StardewValley
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
         public int Cost = 1, Fuel;
-        public bool PoolGrades;
+        public bool PoolGrades, PreferHighGrades;
         public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
         public bool AttemptAutoLoad(Inventory items, object farmer)
@@ -39,6 +39,7 @@ namespace StardewValley
         {
             var primary = PoolGrades ? items.Where(i => i.QualifiedItemId == item.QualifiedItemId).ToArray() : new[] { item };
             if (PoolGrades && primary.FirstOrDefault(i => i.Stack >= Cost) is { } complete) primary = new[] { complete };
+            else if (PoolGrades && PreferHighGrades) primary = primary.OrderByDescending(i => i.Quality).ToArray();
             if (!LoadSucceeds || primary.Sum(i => i.Stack) < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382")) return false;
             var coal = items.FirstOrDefault(i => i != item && i.QualifiedItemId == "(O)382");
             if (Fuel > 0 && (coal == null || coal.Stack < Fuel)) return false;
@@ -142,7 +143,8 @@ namespace NsTut.Automation
         {
             if (item.Stack >= machine.Cost) return machine.Cost;
             var matching = staged.Where(candidate => candidate.QualifiedItemId == item.QualifiedItemId && candidate.Stack > 0).ToArray();
-            return matching.All(candidate => candidate.Stack < machine.Cost) && matching.Sum(candidate => (long)candidate.Stack) >= machine.Cost ? machine.Cost : 0;
+            if (matching.Any(candidate => candidate.Stack >= machine.Cost) || matching.Sum(candidate => (long)candidate.Stack) < machine.Cost) return 0;
+            return (int)Math.Max(0,machine.Cost - matching.Where(candidate => !ReferenceEquals(candidate,item)).Sum(candidate => (long)candidate.Stack));
         }
         public static int Restarts;
         public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;
