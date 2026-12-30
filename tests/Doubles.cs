@@ -21,7 +21,8 @@ namespace StardewValley
         public bool Reset;
         public void ResetParentSheetIndex() => Reset = true;
         public bool LoadSucceeds;
-        public int Cost = 1, Fuel;
+        public int Cost = 1, Fuel, DiagnosticCost, DescriptorCost;
+        public bool PoolGrades, PreferHighGrades, AppendEmptyOnReject;
         public bool ThrowOnLoad, ThrowAfterConsumption;
         public string? Loaded;
         public bool AttemptAutoLoad(Inventory items, object farmer)
@@ -36,12 +37,26 @@ namespace StardewValley
 
         private bool Load(Inventory items, Item item)
         {
-            if (!LoadSucceeds || item.Stack < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382")) return false;
-            var coal = items.FirstOrDefault(i => i != item && i.QualifiedItemId == "(O)382");
+            var primary = PoolGrades ? items.Where(i => i is { Stack: > 0 } && i.QualifiedItemId == item.QualifiedItemId).ToArray() : new[] { item };
+            if (PoolGrades && (PreferHighGrades ? primary.OrderByDescending(i => i.Quality) : primary.AsEnumerable()).FirstOrDefault(i => i.Stack >= Cost) is { } complete) primary = new[] { complete };
+            else if (PoolGrades && PreferHighGrades) primary = primary.OrderByDescending(i => i.Quality).ToArray();
+            if (!LoadSucceeds || primary.Sum(i => i.Stack) < Cost || (Fuel > 0 && item.QualifiedItemId == "(O)382"))
+            {
+                if (AppendEmptyOnReject && item.QualifiedItemId == "(O)388") items.Add(null!);
+                return false;
+            }
+            var coal = items.FirstOrDefault(i => i != item && i is { Stack: > 0 } && i.QualifiedItemId == "(O)382");
             if (Fuel > 0 && (coal == null || coal.Stack < Fuel)) return false;
             Loaded = item.QualifiedItemId;
-            item.Stack -= Cost;
-            if (item.Stack == 0) items.Remove(item);
+            int remaining = Cost;
+            foreach (var source in primary)
+            {
+                int take = Math.Min(source.Stack, remaining);
+                source.Stack -= take;
+                if (source.Stack == 0) items.Remove(source);
+                remaining -= take;
+                if (remaining == 0) break;
+            }
             if (Fuel > 0 && (coal!.Stack -= Fuel) == 0) items.Remove(coal);
             if (ThrowAfterConsumption) throw new InvalidOperationException("after consumption");
             return true;
@@ -128,7 +143,16 @@ namespace NsTut.Automation
         public static bool MenuOpen(StardewValley.Objects.Chest chest) => false;
         public static StardewValley.Object? Harvest(StardewValley.Object obj) =>
             obj.lastOutputRuleId.Value == "Recalculate" ? new StardewValley.Object { Stack = 2, QualifiedItemId = "(O)184" } : obj.heldObject.Value;
-        public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item) => machine.Cost;
+        public static int PrimaryCost(StardewValley.Object machine, StardewValley.Item item, IEnumerable<StardewValley.Item> staged, out bool complete)
+        {
+            int descriptor = machine.DescriptorCost > 0 ? machine.DescriptorCost : machine.Cost;
+            complete = item.Stack >= descriptor;
+            if (complete) return Math.Min(descriptor,machine.Cost);
+            var matching = staged.Where(candidate => candidate is { Stack: > 0 } && candidate.QualifiedItemId == item.QualifiedItemId).ToArray();
+            int diagnostic = machine.DiagnosticCost > 0 ? Math.Min(machine.DiagnosticCost,machine.Cost) : machine.Cost;
+            if (matching.Any(candidate => candidate.Stack >= diagnostic) || matching.Sum(candidate => (long)candidate.Stack) < diagnostic) return 0;
+            return (int)Math.Max(0,diagnostic - matching.Where(candidate => !ReferenceEquals(candidate,item)).Sum(candidate => (long)candidate.Stack));
+        }
         public static int Restarts;
         public static void Restart(StardewValley.Object obj, StardewValley.Object product) => Restarts++;
     }

@@ -55,6 +55,33 @@ internal static class StationChecks
             t => t == -Vector2.UnitY ? a : t == -Vector2.UnitX ? b : t == Vector2.UnitY ? sink : null);
         shared.Run(new(),null);
         check("two Junimo lids get one transfer turn", sink.Stored == 1 && a.Items[0].Stack == 2);
+        var wakeTurns = new Network.Rotation();
+        a.Items.Clear();
+        shared.Run(wakeTurns, null, 0, 250);
+        b.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)184" });
+        shared.Run(wakeTurns, null, 250, 250);
+        check("empty shared inventory network backs off", sink.Stored == 1);
+        shared.Wake(-Vector2.UnitX);
+        shared.Run(wakeTurns, null, 250, 250);
+        check("noncanonical Junimo lid wakes source network immediately", sink.Stored == 2 && a.Items.Count == 0);
+        a.Items.Add(new Machine { Stack = 2, QualifiedItemId = "(O)184" });
+        var incoming = Box();
+        incoming.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)184" });
+        var southLid = Box("256");
+        var westLid = Box("256");
+        westLid.Items = southLid.Items;
+        westLid.Space = southLid.Space = 0;
+        var receiveShared = new Network(new[] { (Vector2.Zero, line.Set(Side.West, Port.Auto).Set(Side.South, Port.Auto)) },
+            t => t == -Vector2.UnitY ? incoming : t == -Vector2.UnitX ? westLid : t == Vector2.UnitY ? southLid : null);
+        var receiveTurns = new Network.Rotation();
+        receiveShared.Run(receiveTurns, null, 0, 250);
+        westLid.Space = southLid.Space = 36;
+        receiveShared.Run(receiveTurns, null, 250, 250);
+        check("full shared destination backs off", incoming.Items.Count == 1);
+        receiveShared.Wake(-Vector2.UnitX);
+        receiveShared.Run(receiveTurns, null, 250, 250);
+        check("noncanonical Junimo lid wakes destination network immediately", incoming.Items.Count == 0
+            && southLid.Stored + westLid.Stored == 1);
         var other = Box("256");
         other.Items.Add(new Machine { Stack = 1, QualifiedItemId = "(O)185" });
         var routes = line.Set(Side.West, Port.Pull).Set(Side.South, Port.Auto) with {

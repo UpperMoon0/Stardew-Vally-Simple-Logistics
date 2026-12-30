@@ -24,7 +24,7 @@ internal static class RecipeChecks
             result.readyForHarvest.Value = true;
             return result;
         }
-        static int Left(Machine source) => source is Chest box ? box.Items.Sum(i => i.Stack)
+        static int Left(Machine source) => source is Chest box ? box.Items.Sum(i => i?.Stack ?? 0)
             : source.heldObject.Value?.Stack ?? 0;
         static Machine Furnace() => new() { QualifiedItemId = "(BC)13", Cost = 5, Fuel = 1, LoadSucceeds = true };
         var join = new Ports().Set(Side.North, Port.Pull).Set(Side.West, Port.Pull);
@@ -77,6 +77,112 @@ internal static class RecipeChecks
             check($"fuel chest preserves higher ore priority filtered={filtered}",
                 Left(high) == 0 && Left(low) == 7 && low.Items.Single().QualifiedItemId == copper);
         }
+
+        // A custom machine can pool a cut across quality stars; the native
+        // descriptor still reports its matching RequiredCount for each input.
+        foreach (bool reverse in new[] { false, true })
+        {
+            var normal = (Chest)Source(false,copper,2);
+            var gold = (Chest)Source(false,copper,3,2);
+            gold.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+            var mixed = Furnace();
+            mixed.PoolGrades = true;
+            var filtered = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{copper})) };
+            Line(filtered, reverse ? gold : normal, reverse ? normal : gold, mixed).Run(new(),null);
+            check($"pooled mixed-quality primary can use its own filtered fuel {reverse}", Left(normal)==0 && Left(gold)==0 && mixed.Loaded==copper);
+        }
+
+        var rejectedNormal = (Chest)Source(false,copper,2);
+        var rejectedGold = (Chest)Source(false,copper,3,2);
+        rejectedGold.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var strict = Furnace();
+        var strictFilter = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{copper})) };
+        Line(strictFilter,rejectedNormal,rejectedGold,strict).Run(new(),null);
+        check("vanilla still rejects mixed qualities without debiting private fuel", Left(rejectedNormal)==2 && Left(rejectedGold)==4 && strict.Loaded==null);
+
+        var unusedPartial = (Chest)Source(false,copper,2);
+        unusedPartial.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var fullOtherGrade = (Chest)Source(false,copper,5,2);
+        var selectsComplete = Furnace();
+        selectsComplete.PoolGrades = true;
+        Line(strictFilter,unusedPartial,fullOtherGrade,selectsComplete).Run(new(),null);
+        check("complete alternative grade does not take unused short owner's private fuel", Left(unusedPartial)==3
+            && Left(fullOtherGrade)==5 && selectsComplete.Loaded==null);
+
+        var unusedLowest = (Chest)Source(false,copper,2);
+        unusedLowest.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var silver = (Chest)Source(false,copper,3,1);
+        var highest = (Chest)Source(false,copper,3,2);
+        var prefersHigher = Furnace();
+        prefersHigher.PoolGrades = true;
+        prefersHigher.PreferHighGrades = true;
+        Line(strictFilter.Set(Side.South,Port.Pull),unusedLowest,silver,prefersHigher,highest).Run(new(),null);
+        check("alternate partial grades cannot borrow unused grade's private fuel", Left(unusedLowest)==3
+            && Left(silver)==3 && Left(highest)==3 && prefersHigher.Loaded==null);
+
+        var donorA = (Chest)Source(false,copper,2);
+        var donorB = (Chest)Source(false,copper,2);
+        donorA.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        donorB.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var otherGrade = (Chest)Source(false,copper,4,1);
+        var needsTwoFuel = Furnace();
+        needsTwoFuel.PoolGrades = true;
+        needsTwoFuel.PreferHighGrades = true;
+        needsTwoFuel.Fuel = 2;
+        Line(strictFilter.Set(Side.South,Port.Pull),donorA,donorB,needsTwoFuel,otherGrade).Run(new(),null);
+        check("pooled fallback cannot sponsor more owners than guaranteed grade consumption", Left(donorA)==3
+            && Left(donorB)==3 && Left(otherGrade)==4 && needsTwoFuel.Loaded==null);
+
+        var misleadingDonor = (Chest)Source(false,copper,2);
+        misleadingDonor.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var alternative = (Chest)Source(false,copper,4,2);
+        var misleading = Furnace();
+        misleading.Cost = 4;
+        misleading.DiagnosticCost = 5; // later rule has InvalidCountMessage
+        misleading.PoolGrades = true;
+        Line(strictFilter,misleadingDonor,alternative,misleading).Run(new(),null);
+        check("larger diagnostic count cannot authorize a lower-cost alternative's private fuel", Left(misleadingDonor)==3
+            && Left(alternative)==4 && misleading.Loaded==null);
+
+        var firstCompleteDonor = (Chest)Source(false,copper,1);
+        firstCompleteDonor.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var completesNormal = (Chest)Source(false,copper,4);
+        var completeGold = (Chest)Source(false,copper,5,2);
+        var prefersCompleteGold = Furnace();
+        prefersCompleteGold.PoolGrades = true;
+        prefersCompleteGold.PreferHighGrades = true;
+        Line(strictFilter.Set(Side.South,Port.Pull),firstCompleteDonor,completesNormal,prefersCompleteGold,completeGold).Run(new(),null);
+        check("complete local primary cannot donate filtered fuel to a different complete grade", Left(firstCompleteDonor)==0
+            && Left(completesNormal)==0 && Left(completeGold)==5 && prefersCompleteGold.Loaded==copper);
+
+        var unrelated = (Chest)Source(false,wood,1);
+        var afterEmpty = (Chest)Source(false,copper,2);
+        afterEmpty.Items.Add(new Item { QualifiedItemId=coal, Stack=1 });
+        var afterEmptyGold = (Chest)Source(false,copper,3,2);
+        var leavesEmpty = Furnace();
+        leavesEmpty.PoolGrades = true;
+        leavesEmpty.AppendEmptyOnReject = true;
+        var mixedFilter = join with { Rules = new Routing().Set(Side.East,new Rule(Items:new[]{wood,copper})) };
+        Line(mixedFilter.Set(Side.South,Port.Pull),unrelated,afterEmpty,leavesEmpty,afterEmptyGold).Run(new(),null);
+        check("rejected custom load empty slot does not break later pooled private fuel", Left(unrelated)==1
+            && Left(afterEmpty)==0 && Left(afterEmptyGold)==0 && leavesEmpty.Loaded==copper);
+
+        var ownerA = (Chest)Source(false,copper,1);
+        var ownerB = (Chest)Source(false,copper,1);
+        var ownerC = (Chest)Source(false,copper,1);
+        foreach(var owner in new[]{ownerA,ownerB,ownerC}) owner.Items.Add(new Item { QualifiedItemId=coal,Stack=1 });
+        var selectsSmallerRule = Furnace();
+        selectsSmallerRule.DescriptorCost = 3; // first matching native rule
+        selectsSmallerRule.Cost = 2; // alternate declared rule selected by custom loader
+        selectsSmallerRule.Fuel = 3;
+        selectsSmallerRule.PoolGrades = true;
+        var alternateRule = Line(strictFilter.Set(Side.South,Port.Pull),ownerA,ownerB,selectsSmallerRule,ownerC);
+        int alternatePulses = 0, alternateErrors = 0;
+        alternateRule.ReportFailure = (_,_) => alternateErrors++;
+        alternateRule.Run(new(),_ => alternatePulses++);
+        check("complete primary cannot sponsor more owners than another valid rule consumes", Left(ownerA)==2
+            && Left(ownerB)==2 && Left(ownerC)==2 && selectsSmallerRule.Loaded==null
+            && alternatePulses==0 && alternateErrors==0);
 
         var largeA = (Chest)Source(false,copper,999);
         var largeB = (Chest)Source(false,copper,999);

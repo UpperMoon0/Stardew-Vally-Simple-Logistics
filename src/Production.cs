@@ -269,6 +269,7 @@ internal static class Production
             Batch? local = null;
             var visited = new HashSet<Chest>(ReferenceEqualityComparer.Instance);
             int? budget = null;
+            bool complete = false;
             foreach (var part in parts)
             {
                 if (!ReferenceEquals(part.Copy, primary) || part.Supply.Source is not Chest chest
@@ -281,7 +282,7 @@ internal static class Production
                     bool filtered = !seen.Contains(item);
                     if (filtered && !reserved)
                     {
-                        budget ??= NativeStation.PrimaryCost(target, primary);
+                        budget ??= NativeStation.PrimaryCost(target, primary, Items, out complete);
                         if (budget <= 0) continue;
                         budget--;
                         reserved = true;
@@ -300,7 +301,16 @@ internal static class Production
                 }
             }
             if (local == null) return null;
-            foreach (var supply in supplies) local.Add(supply);
+            foreach (var supply in supplies)
+            {
+                // When the selected stack already satisfies a native trigger,
+                // don't expose competing grades of its item ID to a custom
+                // loader using that stack's private fuel. The selected copy's
+                // contributors are already staged; unrelated permitted inputs
+                // remain available, and the original batch stays untouched.
+                if (complete && local.privateFuel.Count > 0 && supply.Item.QualifiedItemId == primary.QualifiedItemId) continue;
+                local.Add(supply);
+            }
             return local;
         }
 
