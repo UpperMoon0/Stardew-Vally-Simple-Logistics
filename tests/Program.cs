@@ -11,6 +11,19 @@ void Check(string name, bool ok)
     Console.WriteLine($"PASS {name}");
 }
 
+{
+    var views = new System.Runtime.CompilerServices.ConditionalWeakTable<object, Layout>();
+    var pier = new object();
+    var deck = new object();
+    var before = views.GetOrCreateValue(pier);
+    Check("warp skips a world-ready screen with no location", !Layout.TryCurrent(views, null, out var missing) && missing == null);
+    Check("warp does not invent a view before the destination syncs", !Layout.TryCurrent(views, deck, out _));
+    var after = views.GetOrCreateValue(deck);
+    Check("warp resumes the correct view without losing the previous one",
+        Layout.TryCurrent(views, deck, out var next) && next == after && next != before
+        && Layout.TryCurrent(views, pier, out var old) && old == before);
+}
+
 var east = new Pipe(Side.West, Side.East);
 var west = new Pipe(Side.East, Side.West);
 var input = new Chest { QualifiedItemId = "(BC)130", Space = 10 };
