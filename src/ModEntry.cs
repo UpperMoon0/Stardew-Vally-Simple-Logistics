@@ -662,7 +662,7 @@ public sealed class ModEntry : Mod
     private void Configure(object? sender, ButtonPressedEventArgs e)
     {
         if (e.Button != SButton.MouseRight || !Context.IsPlayerFree) return;
-        var location = Game1.currentLocation;
+        if (Game1.currentLocation is not { } location) return;
         var tile = e.Cursor.GrabTile;
         if (!location.Objects.TryGetValue(tile, out var obj) || !IsPipe(obj)) return;
         Helper.Input.Suppress(e.Button);
@@ -717,21 +717,20 @@ public sealed class ModEntry : Mod
         {
             var request = e.ReadAs<MachineSync.Request>();
             var room = Game1.currentLocation;
-            if (request?.Location != room.NameOrUniqueName || request.Entries is not { Count: <= 128 }) return;
+            if (room is null || request?.Location != room.NameOrUniqueName || request.Entries is not { Count: <= 128 }) return;
             Layouts.GetOrCreateValue(room).Replies.Observe(request, Game1.ticks, MatchesGuard);
             return;
         }
         if (e.Type == Conflict) Changed();
-        if (e.Type == Flow)
+        if (e.Type == Flow && Game1.currentLocation is { } destination)
         {
-            var location = Game1.currentLocation;
-            e.ReadAs<PulseBatch>()?.Play(location.NameOrUniqueName, Layouts.GetOrCreateValue(location).Animate);
+            e.ReadAs<PulseBatch>()?.Play(destination.NameOrUniqueName, Layouts.GetOrCreateValue(destination).Animate);
         }
     }
 
     private static bool MatchesGuard(MachineSync.Entry entry)
     {
-        var location = Game1.currentLocation;
+        if (Game1.currentLocation is not { } location) return false;
         var tile = new Vector2(entry.X, entry.Y);
         var endpoint = FarmPort.At(location, tile);
         if (endpoint is FarmPort { MenuOpen: true } || endpoint != null && Production.Grabber(endpoint)
@@ -823,17 +822,20 @@ public sealed class ModEntry : Mod
     {
         if (!Context.IsWorldReady) return;
         long now = Environment.TickCount64;
-        if (Layouts.TryGetValue(Game1.currentLocation, out var current))
+        // A split-screen warp can leave this screen between rooms while the world is ready.
+        // Skip only its view, not the host's automation in other locations.
+        var room = Game1.currentLocation;
+        if (Layout.TryCurrent(Layouts, room, out var current))
         {
             if (!Context.IsMainPlayer)
             {
                 if (e.IsMultipleOf(6))
                 {
-                    RefreshBuildings(Game1.currentLocation, current);
+                    RefreshBuildings(room, current);
                     RefreshView(current);
                 }
                 if (current.Replies.Any)
-                    current.Replies.Flush(Game1.currentLocation.NameOrUniqueName, Game1.ticks, MatchesGuard, ConfirmGuards);
+                    current.Replies.Flush(room.NameOrUniqueName, Game1.ticks, MatchesGuard, ConfirmGuards);
             }
             current.Advance(now);
         }

@@ -1,9 +1,18 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 
 namespace NsTut.Automation;
 
 internal sealed class Layout
 {
+    public static bool TryCurrent<T>(ConditionalWeakTable<T, Layout> views,
+        [NotNullWhen(true)] T? room, [NotNullWhen(true)] out Layout? view) where T : class
+    {
+        view = null;
+        return room is not null && views.TryGetValue(room, out view);
+    }
+
     public Network? Map;
     public long NextNotice = 0;
     public readonly GuardReplies Replies = new();
